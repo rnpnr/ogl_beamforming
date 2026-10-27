@@ -134,9 +134,10 @@ parse_argv(i32 argc, char *argv[])
 }
 
 function b32
-send_frame(i16 *restrict i16_data, u32 data_size)
+send_frame(const i16 *i16_data, BeamformerDataDescriptor *raw_description)
 {
-	b32 result = beamformer_push_data_with_compute(i16_data, data_size, BeamformerViewPlaneTag_XZ, 0);
+	BeamformerPushParameters push = {0};
+	b32 result = beamformer_push_data_with_compute(i16_data, raw_description, &push, 0);
 	if (!result && !g_should_exit) printf("lib error: %s\n", beamformer_get_last_error_string());
 	return result;
 }
@@ -187,21 +188,27 @@ dump_stats(BeamformerComputeStatsTable *stats, Options *options, u32 transmit_co
 }
 
 function void
-send_parameters(Options *options, u32 transmit_count)
+send_parameters(Options *options, u32 transmit_count, BeamformerDataDescriptor *raw)
 {
-	BeamformerParameters bp = {0};
+	BeamformerParameterSet bp = {0};
 	bp.decode_mode    = BeamformerDecodeMode_Hadamard;
 	b32 full_aperture = options->full_aperture;
 	uv3 dec_data_dim  = decoded_data_dim(transmit_count, full_aperture).xyz;
-	bp.sample_count      = dec_data_dim.x;
-	bp.channel_count     = dec_data_dim.y;
-	bp.acquisition_count = dec_data_dim.z;
+	bp.sample_count        = dec_data_dim.x;
+	bp.data_channel_count  = dec_data_dim.y;
+	bp.receive_event_count = dec_data_dim.z;
 
-	bp.raw_data_dimensions = raw_data_dim(transmit_count, full_aperture);
-	beamformer_push_parameters(&bp);
+	uv2 raw_data_dimensions = raw_data_dim(transmit_count, full_aperture);
+
+	raw->kind            = BeamformerDataKind_Int16;
+	raw->layout          = BeamformerDataLayout_RawBuffer;
+	raw->dimensions.E[0] = raw_data_dimensions.x;
+	raw->dimensions.E[1] = raw_data_dimensions.y;
+	raw->dimensions.E[2] = 1;
+	raw->dimensions.E[3] = 1;
 
 	/* NOTE(rnp): use real channel mapping so that we still get ~random~ access pattern */
-	read_only i16 channel_mapping[] = {
+	read_only u16 channel_mapping[] = {
 		217, 129, 212, 188, 255, 131, 237, 190, 241, 130, 248, 187, 219, 128, 218, 181,
 		216, 134, 247, 180, 220, 132, 238, 178, 246, 133, 240, 179, 221, 135, 239, 173,
 		231, 137, 211, 172, 222, 139, 213, 170, 249, 138, 210, 171, 223, 136, 232, 189,
@@ -219,25 +226,25 @@ send_parameters(Options *options, u32 transmit_count)
 		 77,  40, 123,   0,  76,  36, 121,  24,  74,  37, 120,  33,  75,  15, 122,  17,
 		 69,  23, 124,   7,  68,  35, 126,  39,  66,  38, 127,  34,  67,   8, 125,  22,
 	};
-	beamformer_push_channel_mapping(channel_mapping, countof(channel_mapping));
+	bp.channel_mapping = (u16 *)channel_mapping;
+	bp.data_kind = BeamformerDataKind_Int16;
 
-	i32 shader_stages = BeamformerShaderKind_Decode;
-	beamformer_push_pipeline(&shader_stages, 1, BeamformerDataKind_Int16);
+	beamformer_push_parameter_register(&bp, 0);
 	beamformer_set_global_timeout(1000);
 }
 
 function f32
 execute_study(Options *options, u32 transmit_count, i16 *restrict data)
 {
-	send_parameters(options, transmit_count);
-	u32 data_size = data_size_for_transmit_count(transmit_count, options->full_aperture);
+	BeamformerDataDescriptor raw_description = {0};
+	send_parameters(options, transmit_count, &raw_description);
 	for (u32 i = 0; !g_should_exit && i < options->warmup_count; i++)
-		send_frame(data, data_size);
+		send_frame(data, &raw_description);
 
 	u64 start     = os_timer_count();
 	f64 frequency = os_timer_frequency();
 	for (u32 i = 0; !g_should_exit && i < AVERAGE_SAMPLES; i++)
-		send_frame(data, data_size);
+		send_frame(data, &raw_description);
 	f32 result = (os_timer_count() - start) / frequency / (f32)AVERAGE_SAMPLES;
 
 	return result;
@@ -281,11 +288,12 @@ entry_point(i32 argc, char *argv[])
 			f32 time = execute_study(&options, transmit_count, data);
 			if (!g_should_exit) print_result(transmit_count, time);
 		}
+
 	} else if (options.once) {
+		BeamformerDataDescriptor raw_description = {0};
 		u32 transmit_count = decode_transmit_counts[0];
-		u32 data_size = data_size_for_transmit_count(transmit_count, options.full_aperture);
-		send_parameters(&options, transmit_count);
-		send_frame(data, data_size);
+		send_parameters(&options, transmit_count, &raw_description);
+		send_frame(data, &raw_description);
 	} else {
 		BeamformerComputeStatsTable stats = {0};
 		for (i64 i = 0; i < countof(decode_transmit_counts); i++) {

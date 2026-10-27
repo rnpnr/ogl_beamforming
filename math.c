@@ -756,6 +756,21 @@ tukey_window(f32 t, f32 tapering)
 }
 
 /* NOTE(rnp): adapted from "Discrete Time Signal Processing" (Oppenheim) */
+/* Kaiser Low-Pass Parameter Selection
+ * δ:   fractional passband ripple
+ * ω_p: highest angular frequency of passband
+ * ω_s: lowest  angular frequency of stopband
+ * ω_c: cutoff angular frequency. midpoint of ω_s and ω_p
+ * M:   length of filter
+ *
+ * Define: A = -20log10(δ)
+ * β:
+ *   β = 0.1102(A - 8.7)                             if 50 <  A
+ *   β = 0.5842 * pow(A - 21, 0.4) + 0.07886(A − 21) if 21 <= A <= 50
+ *   β = 0                                           if       A <  21
+ * M:
+ *   M = (A - 8) / (2.285 (ω_s - ω_p))
+ */
 function f32 *
 kaiser_low_pass_filter(Arena *arena, f32 cutoff_frequency, f32 sampling_frequency, f32 beta, i32 length)
 {
