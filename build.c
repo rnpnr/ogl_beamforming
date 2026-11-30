@@ -1802,6 +1802,10 @@ typedef struct {
 	X(Struct,         1, 1) \
 	X(Union,          1, 0) \
 
+// X(EntityKind, ...)
+#define META_ENUM_KIND_LIST \
+	X(Enumeration) \
+	X(Flags) \
 
 typedef enum {
 	#define X(name, ...) MetaEntityKind_ ##name,
@@ -1847,6 +1851,10 @@ read_only b8 meta_struct_allow_references[] = {META_STRUCT_MAP_LIST};
 #undef X
 #define X(_k, _a, emit, ...) emit,
 read_only b8 meta_struct_emit[] = {META_STRUCT_MAP_LIST};
+#undef X
+
+#define X(k, ...) MetaEntityKind_##k,
+read_only MetaEntityKind meta_enum_entity_kinds[] = {META_ENUM_KIND_LIST};
 #undef X
 
 typedef enum {
@@ -2851,6 +2859,7 @@ meta_pack_references(MetaContext *ctx, MetaEntry *entries, i64 entry_count, Meta
 	MetaEntryScope scope = meta_entry_extract_scope(entries, entry_count);
 	for (MetaEntry *e = scope.start; e < scope.one_past_last; e++) {
 		switch (e->kind) {
+		case MetaEntryKind_Flags:
 		case MetaEntryKind_Struct:
 		case MetaEntryKind_Union:
 		{
@@ -3975,18 +3984,15 @@ metagen_emit_c_code(MetaContext *ctx, Arena *arena)
 
 	/////////////////////////
 	// NOTE(rnp): enumerants
-	struct {MetaEntityKind kind; b32 flags;} enums[] = {
-		{MetaEntityKind_Enumeration, 0},
-		{MetaEntityKind_Flags,       1},
-	};
-	for EachElement(enums, it) {
-		for (da_count kind = 0; kind < ctx->entity_kind_counts[enums[it].kind]; kind++) {
-			da_count    id = ctx->entity_kind_ids[enums[it].kind][kind];
+	for EachElement(meta_enum_entity_kinds, it) {
+		b32 flags = meta_enum_entity_kinds[it] == MetaEntityKind_Flags;
+		for EachIndex((u64)ctx->entity_kind_counts[meta_enum_entity_kinds[it]], kind) {
+			da_count    id = ctx->entity_kind_ids[meta_enum_entity_kinds[it]][kind];
 			MetaEntity *e  = ctx->entities.data + id;
 
 			str8 enum_name = push_str8_from_parts(m->scratch, str8(""), str8(META_NAMESPACE_UPPER),
 			                                      ctx->entity_names.data[id]);
-			metagen_push_c_enum(m, enum_name, enums[it].flags, e->table.entries[0], e->table.entry_count);
+			metagen_push_c_enum(m, enum_name, flags, e->table.entries[0], e->table.entry_count);
 		}
 	}
 
@@ -4309,6 +4315,11 @@ metagen_emit_c_code(MetaContext *ctx, Arena *arena)
 	return result;
 }
 
+read_only str8 matlab_file_header = str8_comp(""
+	"% See LICENSE for license details.\n\n"
+	"% GENERATED CODE\n"
+);
+
 function b32
 metagen_matlab_union(MetaprogramContext *m, MetaContext *ctx, MetaStruct *u, str8 outdir, str8 namespace)
 {
@@ -4318,6 +4329,7 @@ metagen_matlab_union(MetaprogramContext *m, MetaContext *ctx, MetaStruct *u, str
 	DeferLoop(scratch = temp_begin(m->scratch), temp_end(scratch))
 	{
 		str8 outfile = push_str8_from_parts(m->scratch, str8(OS_PATH_SEPARATOR), outdir, str8("Base.m"));
+		meta_push_line(m, matlab_file_header);
 		meta_begin_scope(m, str8("classdef Base"));
 		{
 			meta_begin_scope(m, str8("properties (Constant)"));
@@ -4348,6 +4360,8 @@ metagen_matlab_union(MetaprogramContext *m, MetaContext *ctx, MetaStruct *u, str
 			MetaStruct *s = ctx->struct_infos + ctx->entities.data[u->type_ids[union_member]].table.struct_info_id;
 			str8 sub_name = u->members[union_member];
 			str8 outfile  = push_str8_from_parts(m->scratch, str8(""), outdir, str8(OS_PATH_SEPARATOR), sub_name, str8(".m"));
+
+			meta_push_line(m, matlab_file_header);
 			DeferLoop(meta_begin_scope(m, str8("classdef "), sub_name, str8(" < " MATLAB_NAMESPACE META_NAMESPACE_UPPER),
 			                           namespace, str8(".Base")),
 			          meta_end_scope(m, str8("end")))
@@ -4436,6 +4450,24 @@ metagen_matlab_union(MetaprogramContext *m, MetaContext *ctx, MetaStruct *u, str
 }
 
 function b32
+metagen_matlab_enumeration(MetaprogramContext *m, MetaTable *t, b32 flags, str8 name)
+{
+	str8 output = push_str8_from_parts(m->scratch, str8(""), str8(OUTPUT("matlab")), str8(OS_PATH_SEPARATOR),
+	                                   str8(MATLAB_NAMESPACE META_NAMESPACE_UPPER), name, str8(".m"));
+
+	str8 *kinds = t->entries[0];
+	meta_push_line(m, matlab_file_header);
+	meta_begin_scope(m, str8("classdef " MATLAB_NAMESPACE META_NAMESPACE_UPPER), name, str8(" < int32"));
+	meta_begin_scope(m, str8("enumeration"));
+	str8 prefix = str8("");
+	if (t->entry_count > 0 && IsDigit(kinds[0].data[0])) prefix = str8("m");
+	metagen_push_counted_enum_body(m, str8(""), prefix, flags ? str8("(bitshift(1,") : str8("("),
+	                               flags ? str8("))") : str8(")"), kinds, t->entry_count);
+	b32 result = meta_end_and_write_matlab(m, (c8 *)output.data);
+	return result;
+}
+
+function b32
 metagen_emit_matlab_code(MetaContext *ctx, Arena *arena)
 {
 	b32 result = 1;
@@ -4487,21 +4519,19 @@ metagen_emit_matlab_code(MetaContext *ctx, Arena *arena)
 	}
 	result &= meta_end_and_write_matlab(m, OUTPUT("matlab/OGLBeamformerShaderStage.m"));
 
-	for (da_count kind = 0; kind < ctx->entity_kind_counts[MetaEntityKind_Enumeration]; kind++) {
-		da_count id = ctx->entity_kind_ids[MetaEntityKind_Enumeration][kind];
-		str8 name   = ctx->entity_names.data[id];
-		str8 output = push_str8_from_parts(m->scratch, str8(""), str8(OUTPUT("matlab/OGLBeamformer")), name, str8(".m"));
+	/////////////////////////
+	// NOTE(rnp): enumerants
+	for EachElement(meta_enum_entity_kinds, it) {
+		b32 flags = meta_enum_entity_kinds[it] == MetaEntityKind_Flags;
 
-		MetaTable *etable = &ctx->entities.data[id].table;
-		str8 *kinds = etable->entries[0];
-		meta_begin_scope(m, str8("classdef OGLBeamformer"), name, str8(" < int32"));
-		meta_begin_scope(m, str8("enumeration"));
-		str8 prefix = str8("");
-		if (etable->entry_count > 0 && IsDigit(kinds[0].data[0])) prefix = str8("m");
-		metagen_push_counted_enum_body(m, str8(""), prefix, str8("("), str8(")"), kinds, etable->entry_count);
-		result &= meta_end_and_write_matlab(m, (c8 *)output.data);
+		// NOTE(rnp): only emit Flags entities for MATLAB that were explicitly marked
+		if (flags) continue;
 
-		arena_clear(m->scratch);
+		for (da_count kind = 0; kind < ctx->entity_kind_counts[meta_enum_entity_kinds[it]]; kind++) {
+			da_count id = ctx->entity_kind_ids[meta_enum_entity_kinds[it]][kind];
+			result &= metagen_matlab_enumeration(m, &ctx->entities.data[id].table, flags, ctx->entity_names.data[id]);
+			arena_clear(m->scratch);
+		}
 	}
 
 	////////////////////
@@ -4513,7 +4543,7 @@ metagen_emit_matlab_code(MetaContext *ctx, Arena *arena)
 			str8 output = push_str8_from_parts(m->scratch, str8(""),
 			                                   str8(OUTPUT("matlab") OS_PATH_SEPARATOR "OGLBeamformer"),
 			                                   ops->filename, str8(".m"));
-			meta_push_line(m, str8("% GENERATED CODE"));
+			meta_push_line(m, matlab_file_header);
 			metagen_run_emit(m, ctx, ops, meta_kind_matlab_types);
 			result &= meta_write_and_reset(m, (c8 *)output.data);
 
@@ -4534,6 +4564,16 @@ metagen_emit_matlab_code(MetaContext *ctx, Arena *arena)
 
 			switch (re->kind) {
 			InvalidDefaultCase;
+
+			case MetaEntityKind_Flags:{
+				Temp scratch;
+				DeferLoop(scratch = temp_begin(m->scratch), temp_end(scratch))
+				{
+					str8 name = (rr->reference.scope_name.length > 0) ? rr->reference.scope_name : ctx->entity_names.data[ref_id];
+					result &= metagen_matlab_enumeration(m, &re->table, 1, name);
+				}
+			}break;
+
 			case MetaEntityKind_Union:{
 				Temp scratch;
 				DeferLoop(scratch = temp_begin(m->scratch), temp_end(scratch))
@@ -4552,6 +4592,7 @@ metagen_emit_matlab_code(MetaContext *ctx, Arena *arena)
 				str8 name    = (rr->reference.scope_name.length > 0) ? rr->reference.scope_name : s->info.name;
 				str8 outfile = push_str8_from_parts(m->scratch, str8(""), str8(OUTPUT("matlab") OS_PATH_SEPARATOR),
 				                                    str8(MATLAB_NAMESPACE META_NAMESPACE_UPPER), name, str8(".m"));
+				meta_push_line(m, matlab_file_header);
 				meta_begin_scope(m, str8("classdef " MATLAB_NAMESPACE META_NAMESPACE_UPPER), name);
 				{
 					meta_push_matlab_properties(m, ctx, s);
@@ -4610,15 +4651,21 @@ meta_push_helper_library_header_base(MetaprogramContext *m, MetaContext *ctx)
 
 	/////////////////////////
 	// NOTE(rnp): enumerants
-	for (da_count kind = 0; kind < ctx->entity_kind_counts[MetaEntityKind_Enumeration]; kind++) {
-		da_count    id = ctx->entity_kind_ids[MetaEntityKind_Enumeration][kind];
-		MetaEntity *e  = ctx->entities.data + id;
+	for EachElement(meta_enum_entity_kinds, it) {
+		b32 flags = meta_enum_entity_kinds[it] == MetaEntityKind_Flags;
 
-		str8 enum_name = push_str8_from_parts(m->scratch, str8(""), str8(META_NAMESPACE_UPPER),
-		                                      ctx->entity_names.data[id]);
-		metagen_push_c_enum(m, enum_name, 0, e->table.entries[0], e->table.entry_count);
+		// NOTE(rnp): only emit Flags entities for Library that were explicitly marked
+		if (flags) continue;
 
-		arena_clear(m->scratch);
+		for EachIndex((u64)ctx->entity_kind_counts[meta_enum_entity_kinds[it]], kind) {
+			da_count    id = ctx->entity_kind_ids[meta_enum_entity_kinds[it]][kind];
+			MetaEntity *e  = ctx->entities.data + id;
+
+			str8 enum_name = push_str8_from_parts(m->scratch, str8(""), str8(META_NAMESPACE_UPPER),
+			                                      ctx->entity_names.data[id]);
+			metagen_push_c_enum(m, enum_name, flags, e->table.entries[0], e->table.entry_count);
+			arena_clear(m->scratch);
+		}
 	}
 
 	{
@@ -4702,6 +4749,16 @@ metagen_emit_helper_library_header(MetaContext *ctx, Arena *arena)
 			MetaEntity *e = ctx->entities.data + ids[it];
 			switch (e->kind) {
 			InvalidDefaultCase;
+
+			case MetaEntityKind_Flags:{
+				Temp temp;
+				DeferLoop(temp = temp_begin(m->scratch), temp_end(temp))
+				{
+					str8 name = push_str8_from_parts(m->scratch, str8(""), str8(META_NAMESPACE_UPPER),
+					                                 ctx->entity_names.data[ids[it]]);
+					metagen_push_c_enum(m, name, 1, e->table.entries[0], e->table.entry_count);
+				}
+			}break;
 
 			case MetaEntityKind_Struct:{
 				meta_begin_scope(m, str8("typedef struct {")); {
