@@ -540,12 +540,11 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 	}
 
 	if (flags & BeamformerAcquisitionKindFlags_MultiSteering) {
-		// NOTE(rnp): we only give space for either origin offsets or tilting angles
-		static_assert(sizeof(*ps->origin_offsets) == sizeof(*ps->tilting_angles), "");
-		b32 vls = ps->acquisition_kind == BeamformerAcquisitionKind_RCA_VLS;
-		if (vls) sf->origin_offsets_offset = AlignUpPowerOfTwo(offset, 16);
-		else     sf->tilting_angles_offset = AlignUpPowerOfTwo(offset, 16);
+		sf->origin_offsets_offset = AlignUpPowerOfTwo(offset, 16);
 		offset += dd.dimensions.E[BeamformerRFDimension_Events] * sizeof(*ps->origin_offsets);
+
+		sf->tilting_angles_offset = AlignUpPowerOfTwo(offset, 16);
+		offset += dd.dimensions.E[BeamformerRFDimension_Events] * sizeof(*ps->tilting_angles_offset);
 	}
 
 	// TODO(rnp): delete with above change
