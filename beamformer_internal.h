@@ -608,11 +608,10 @@ struct BeamformerUIPanel {
 		BeamformerUIBlinker live_imaging_save_button_blinker;
 
 		struct {
-			u16 compute_plan_index;
-			b8  expand_coordinate[2];
-			b8  expand_emission;
-			// b8 pad;
-			f32 beamform_plane;
+			static_assert((BeamformerParameterRegistersCount - 1) <= U8_MAX, "");
+			u8 compute_plan_index;
+			b8 expand_emission;
+			b8 expand_coordinate[2];
 		} parameter_listing;
 
 		struct {
@@ -621,6 +620,12 @@ struct BeamformerUIPanel {
 		} split;
 	} u;
 };
+
+// NOTE(rnp): data which only exists in the UI code but needs be
+// consistent across all Panels which access the same compute plan
+typedef struct {
+	f32 beamform_plane;
+} BeamformerComputePlanUIData;
 
 typedef struct {
 	BeamformerState state;

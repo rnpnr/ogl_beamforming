@@ -418,6 +418,8 @@ typedef struct {
 	UINodeHashBucket node_hash_table[UI_HASH_TABLE_COUNT];
 
 	UITextInputState text_input_state;
+
+	BeamformerComputePlanUIData compute_plan_data[BeamformerParameterRegistersCount];
 } BeamformerUI;
 
 typedef enum {
@@ -3161,7 +3163,8 @@ ui_build_frame_view(UINode *container, BeamformerFrameView *view)
 
 		result = ui_rebuild_das_transform(last_transform, frame->compute_plan_index,
 		                                  iv3_dimension(frame->points), min_coordinate, max_coordinate,
-		                                  plane_offset_from_transform(frame->voxel_transform), 0.0f);
+		                                  plane_offset_from_transform(frame->voxel_transform),
+		                                  ui->compute_plan_data[frame->compute_plan_index].beamform_plane);
 	}
 	return result;
 }
@@ -3365,7 +3368,7 @@ ui_build_parameters_listing(BeamformerUIPanel *panel)
 	BeamformerUI *ui = ui_context;
 
 	u64 plan_index = panel->u.parameter_listing.compute_plan_index;
-	BeamformerComputePlan *cp = beamformer_context->compute_context.compute_plans[plan_index];
+	BeamformerComputePlan *cp  = beamformer_context->compute_context.compute_plans[plan_index];
 	if unlikely(!cp) {
 		// NOTE(rnp): try to snap to an active plan
 		BeamformerComputeContext *cc = &beamformer_context->compute_context;
@@ -3377,11 +3380,8 @@ ui_build_parameters_listing(BeamformerUIPanel *panel)
 			cp = beamformer_context->compute_context.compute_plans[plan_index];
 		} else {
 			cp = (BeamformerComputePlan *)&beamformer_nil_compute_plan;
+			plan_index = panel->u.parameter_listing.compute_plan_index;
 		}
-	}
-
-	if (atomic_swap_u32(&cp->ui_cleared, 0)) {
-		panel->u.parameter_listing.beamform_plane = 0;
 	}
 
 	if ui_context_menu(panel) {
@@ -3397,19 +3397,22 @@ ui_build_parameters_listing(BeamformerUIPanel *panel)
 				BeamformerComputeContext *cc = &beamformer_context->compute_context;
 				UISignal signal;
 				u64 active_sets = bitset_pop_count(cc->active_compute_plans_bitset, countof(cc->active_compute_plans_bitset));
-				u32 plan = panel->u.parameter_listing.compute_plan_index;
 				UIFlags(active_sets <= 1 ? UINodeFlag_Disabled : 0)
-					signal = ui_label_buttonf("%u", plan);
+					signal = ui_label_buttonf("%u", (u32)plan_index);
 				if (ui_pressed(signal) || ui_scrolled(signal)) {
 					assert(active_sets > 1);
-					plan = bitset_find_delta_set(cc->active_compute_plans_bitset, countof(cc->active_compute_plans_bitset),
-					                             plan, signal.scroll.y + ui_pressed(signal));
-					panel->u.parameter_listing.compute_plan_index = plan;
+					plan_index = bitset_find_delta_set(cc->active_compute_plans_bitset, countof(cc->active_compute_plans_bitset),
+					                                   plan_index, signal.scroll.y + ui_pressed(signal));
+					panel->u.parameter_listing.compute_plan_index = plan_index;
 					cp = beamformer_context->compute_context.compute_plans[plan_index];
 				}
 			}
 		}
 	}
+
+	BeamformerComputePlanUIData *ucp = ui->compute_plan_data + plan_index;
+	if (atomic_swap_u32(&cp->ui_cleared, 0))
+		zero_struct(ucp);
 
 	BeamformerComputeParameters *bp = &cp->compute_parameters;
 
@@ -3625,8 +3628,8 @@ ui_build_parameters_listing(BeamformerUIPanel *panel)
 				UIParent(value_column)
 				UIFlags(UINodeFlag_Scroll|UINodeFlag_TextInputNumeric)
 				{
-					UISignal signal = ui_text_boxf("%0.2f###beamform_plane", panel->u.parameter_listing.beamform_plane);
-					rebuild_transform |= ui_tweak_f32_compute_variable(signal, &panel->u.parameter_listing.beamform_plane,
+					UISignal signal = ui_text_boxf("%0.2f###beamform_plane", ucp->beamform_plane);
+					rebuild_transform |= ui_tweak_f32_compute_variable(signal, &ucp->beamform_plane,
 					                                                   1.f, 0.025f, (v2){{-1.f, 1.f}});
 				}
 			}
@@ -3674,7 +3677,7 @@ ui_build_parameters_listing(BeamformerUIPanel *panel)
 			if (rebuild_transform) {
 				if (ui_rebuild_das_transform(last_transform, panel->u.parameter_listing.compute_plan_index,
 				                             dimension, coordinates[0], coordinates[1], off_axis_position,
-				                             panel->u.parameter_listing.beamform_plane))
+				                             ucp->beamform_plane))
 				{
 					ui->flush_compute_plan_panel = panel;
 				}
@@ -5333,7 +5336,7 @@ beamformer_ui_frame(void)
 		case BeamformerPanelKind_ParameterListing:{
 			cp = beamformer_context->compute_context.compute_plans[panel->u.parameter_listing.compute_plan_index];
 			if (cp && atomic_swap_u32(&cp->ui_cleared, 0)) {
-				panel->u.parameter_listing.beamform_plane = 0;
+				zero_struct(ui->compute_plan_data + panel->u.parameter_listing.compute_plan_index);
 				cp = 0;
 			}
 		}break;
