@@ -554,17 +554,6 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 		offset += dd.dimensions.E[BeamformerRFDimension_Events] * sizeof(u8);
 	}
 
-	// NOTE(rnp): convert generic input filter weights pointer into an offset
-	void *generic_filter_weights = 0;
-	u32   generic_filter_size    = 0;
-	if (sf->input_filter.kind == BeamformerFilterKind_Generic) {
-		generic_filter_weights = sf->input_filter.generic.weights;
-		sf->input_filter.generic.weights = (void *)(u64)AlignUpPowerOfTwo(offset, 16);
-		generic_filter_size = sf->input_filter.generic.length * sizeof(*sf->input_filter.generic.weights);
-		if (sf->input_filter.complex)
-			generic_filter_size *= 2;
-		offset += generic_filter_size;
-	}
 
 	u64 persistent_bytes = beamformer_parameter_set_persistent_size(dd.dimensions.E[BeamformerRFDimension_Channels],
 	                                                                dd.dimensions.E[BeamformerRFDimension_Events]);
@@ -610,11 +599,15 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 
 			u32 events = dd.dimensions.E[BeamformerRFDimension_Events];
 			u32 transducer_tile_count = ps->transducer_tile_count[0] * ps->transducer_tile_count[1];
-			beamformer_parameter_set_flat_append_dynamic_data(nf, ps, events, transducer_tile_count);
 
-			// NOTE(rnp): copy generic input filter weights into transient memory
-			if (generic_filter_weights)
-				memory_copy((u8 *)nf + (u64)nf->input_filter.generic.weights, generic_filter_weights, generic_filter_size);
+			u32 filter_length = 0;
+			if (nf->input_filter.kind == BeamformerFilterKind_Generic) {
+				filter_length = sf->input_filter.generic.length;
+				if (nf->input_filter.complex)
+					filter_length *= 2;
+			}
+
+			beamformer_parameter_set_flat_append_dynamic_data(nf, ps, events, transducer_tile_count, filter_length);
 		}
 
 		BeamformerSharedMemoryAllocationHandle old_handle;

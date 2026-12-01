@@ -166,9 +166,9 @@
 
 @Struct KaiserFilterParameters
 {
+	[length           U32]
 	[cutoff_frequency F32]
 	[beta             F32]
-	[length           U32]
 }
 @Library @Struct KaiserFilterParameters
 
@@ -182,8 +182,7 @@
 
 @Struct GenericFilterParameters
 {
-	[length  U32 1]
-	[weights F32 0]
+	[length U32]
 }
 @Library @Struct GenericFilterParameters
 
@@ -221,11 +220,12 @@
 @Table([name type elements counted_by]) DynamicComputeParametersTable
 {
 	[transducer_transforms         M4  0 transducer_tile_count]
-	[sparse_elements               U16 0 events]
-	[focus_depths                  F32 0 events]
-	[tilting_angles                F32 0 events]
-	[origin_offsets                F32 0 events]
-	[transmit_receive_orientations U8  0 events]
+	[sparse_elements               U16 0 events               ]
+	[focus_depths                  F32 0 events               ]
+	[tilting_angles                F32 0 events               ]
+	[origin_offsets                F32 0 events               ]
+	[transmit_receive_orientations U8  0 events               ]
+	[input_filter_generic_weights  F32 0 filter_length        ]
 }
 
 @Table([name type elements]) DynamicLibraryParametersTable
@@ -289,7 +289,7 @@
 	`function void`
 	`beamformer_parameter_set_flat_append_dynamic_data(BeamformerParameterSetFlat *f,`
 	`                                                  BeamformerParameterSet *ps,`
-	`                                                  u32 events, u32 transducer_tile_count)`
+	`                                                  u32 events, u32 transducer_tile_count, u32 filter_length)`
 	`{`
 	@Expand(DynamicComputeParametersTable) `	if (f->$(name)_offset != -1u)$(|)memory_copy((u8 *)f + f->$(name)_offset,$(|)ps->$(name),$(|)$(counted_by) * sizeof(*ps->$(name)));`
 	`}`

@@ -342,9 +342,9 @@ typedef struct {
 } BeamformerEmissionParameters;
 
 typedef struct {
+	u32 length;
 	f32 cutoff_frequency;
 	f32 beta;
-	u32 length;
 } BeamformerKaiserFilterParameters;
 
 typedef struct {
@@ -354,8 +354,7 @@ typedef struct {
 } BeamformerMatchedChirpFilterParameters;
 
 typedef struct {
-	u32  length;
-	f32 *weights;
+	u32 length;
 } BeamformerGenericFilterParameters;
 
 typedef struct {
@@ -404,6 +403,7 @@ typedef struct {
 	f32 *tilting_angles;
 	f32 *origin_offsets;
 	u8  *transmit_receive_orientations;
+	f32 *input_filter_generic_weights;
 } BeamformerDynamicComputeParameters;
 
 typedef struct {
@@ -437,6 +437,7 @@ typedef struct {
 	f32                           *tilting_angles;
 	f32                           *origin_offsets;
 	u8                            *transmit_receive_orientations;
+	f32                           *input_filter_generic_weights;
 	u16                           *channel_mapping;
 } BeamformerParameterSet;
 
@@ -465,6 +466,7 @@ typedef struct {
 	u32                           tilting_angles_offset;
 	u32                           origin_offsets_offset;
 	u32                           transmit_receive_orientations_offset;
+	u32                           input_filter_generic_weights_offset;
 } BeamformerParameterSetFlat;
 
 typedef struct {
@@ -988,11 +990,12 @@ read_only u8 beamformer_shader_push_constant_sizes[] = {
 	.tilting_angles_offset                = -1u, \
 	.origin_offsets_offset                = -1u, \
 	.transmit_receive_orientations_offset = -1u, \
+	.input_filter_generic_weights_offset  = -1u, \
 
 function void
 beamformer_parameter_set_flat_append_dynamic_data(BeamformerParameterSetFlat *f,
                                                   BeamformerParameterSet *ps,
-                                                  u32 events, u32 transducer_tile_count)
+                                                  u32 events, u32 transducer_tile_count, u32 filter_length)
 {
 	if (f->transducer_transforms_offset != -1u)         memory_copy((u8 *)f + f->transducer_transforms_offset,         ps->transducer_transforms,         transducer_tile_count * sizeof(*ps->transducer_transforms));
 	if (f->sparse_elements_offset != -1u)               memory_copy((u8 *)f + f->sparse_elements_offset,               ps->sparse_elements,               events * sizeof(*ps->sparse_elements));
@@ -1000,6 +1003,7 @@ beamformer_parameter_set_flat_append_dynamic_data(BeamformerParameterSetFlat *f,
 	if (f->tilting_angles_offset != -1u)                memory_copy((u8 *)f + f->tilting_angles_offset,                ps->tilting_angles,                events * sizeof(*ps->tilting_angles));
 	if (f->origin_offsets_offset != -1u)                memory_copy((u8 *)f + f->origin_offsets_offset,                ps->origin_offsets,                events * sizeof(*ps->origin_offsets));
 	if (f->transmit_receive_orientations_offset != -1u) memory_copy((u8 *)f + f->transmit_receive_orientations_offset, ps->transmit_receive_orientations, events * sizeof(*ps->transmit_receive_orientations));
+	if (f->input_filter_generic_weights_offset != -1u)  memory_copy((u8 *)f + f->input_filter_generic_weights_offset,  ps->input_filter_generic_weights,  filter_length * sizeof(*ps->input_filter_generic_weights));
 }
 
 function void
@@ -1012,6 +1016,7 @@ beamformer_dynamic_compute_parameter_set_assign_pointers(BeamformerDynamicComput
 	if (f->tilting_angles_offset != -1u)                dp->tilting_angles                = (void *)(base + f->tilting_angles_offset);
 	if (f->origin_offsets_offset != -1u)                dp->origin_offsets                = (void *)(base + f->origin_offsets_offset);
 	if (f->transmit_receive_orientations_offset != -1u) dp->transmit_receive_orientations = (void *)(base + f->transmit_receive_orientations_offset);
+	if (f->input_filter_generic_weights_offset != -1u)  dp->input_filter_generic_weights  = (void *)(base + f->input_filter_generic_weights_offset);
 }
 
 read_only u8 beamformer_data_kind_element_size[] = {

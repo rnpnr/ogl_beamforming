@@ -371,13 +371,6 @@ beamformer_compute_plan_intern_parameter_set(BeamformerComputePlan *cp, Beamform
 	// NOTE(rnp): base is predecremented because all offsets in fs are relative to base of fs
 	beamformer_dynamic_compute_parameter_set_assign_pointers(dp, fs, base - sizeof(*fs));
 
-	// NOTE(rnp): fixup generic filter weights pointer. library converted it
-	// to an offset when storing it.
-	if (cp->compute_parameters.input_filter.kind == BeamformerFilterKind_Generic) {
-		BeamformerFilterParameters *fp = &cp->compute_parameters.input_filter;
-		fp->generic.weights = (f32 *)(base - sizeof(*fs) + (u64)fp->generic.weights);
-	}
-
 	cp->ui_voxel_transform = m4_identity();
 	cp->dirty_plan = 1;
 	atomic_store_u32(&cp->ui_cleared, 1);
@@ -386,13 +379,13 @@ beamformer_compute_plan_intern_parameter_set(BeamformerComputePlan *cp, Beamform
 }
 
 function BeamformerFilter *
-beamformer_filter_create(Arena *arena, BeamformerFilterParameters fp)
+beamformer_filter_create(Arena *arena, BeamformerFilterParameters fp, f32 *generic_weights)
 {
 	BeamformerFilter *result = push_struct(arena, BeamformerFilter);
 	f32 fs = fp.sampling_frequency;
 	switch (fp.kind) {
 	case BeamformerFilterKind_Generic:{
-		result->data   = fp.generic.weights;
+		result->data   = generic_weights;
 		result->length = (i32)fp.generic.length;
 	}break;
 
@@ -908,7 +901,8 @@ beamformer_compute_plan_commit(BeamformerComputePlan *cp, Arena *scratch)
 			case BeamformerShaderKind_Filter:
 			{
 				b32 demod = node->kind == BeamformerShaderKind_Demodulate;
-				BeamformerFilter *f = beamformer_filter_create(scratch, params->input_filter);
+				BeamformerFilter *f = beamformer_filter_create(scratch, params->input_filter,
+				                                               cp->dynamic_parameters.input_filter_generic_weights);
 
 				sd->compile_flags |= BeamformerFilterCompileFlags_Demodulate * demod;
 				sd->compile_flags |= BeamformerFilterCompileFlags_ComplexFilter * f->parameters.complex;
