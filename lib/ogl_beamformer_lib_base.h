@@ -25,11 +25,12 @@
 	X(SharedMemory,                 14, "failed to open shared memory region")               \
 	X(SyncVariable,                 15, "failed to acquire lock within timeout period")      \
 	X(FrameSizeOverflow,            16, "maximum frame size exceeded")                       \
-	X(RFDataSizeOverflow,           17, "raw rf size exceeds available GPU space")           \
-	X(RFFrameInvalid,               18, "rf frame index is out of bounds")                   \
-	X(InvalidParameterRegister,     19, "parameter register index exceeds register count")   \
-	X(ParameterSetOutOfMemory,      20, "no memory available for parameter set storage")     \
-	X(ParameterSetInvalid,          21, "parameter set invalid")                             \
+	X(EventCountOverflow,           17, "frames * events exceeded " str(BeamformerMaxAcquisitionCount))\
+	X(RFDataSizeOverflow,           18, "raw rf size exceeds available GPU space")           \
+	X(RFFrameInvalid,               19, "rf frame index is out of bounds")                   \
+	X(InvalidParameterRegister,     20, "parameter register index exceeds register count")   \
+	X(ParameterSetOutOfMemory,      21, "no memory available for parameter set storage")     \
+	X(ParameterSetInvalid,          22, "parameter set invalid")                             \
 
 #define X(type, num, string) BeamformerLibErrorKind_##type = num,
 typedef enum {BEAMFORMER_LIB_ERRORS} BeamformerLibErrorKind;

@@ -448,6 +448,13 @@ beamformer_parameter_set_validate(BeamformerParameterSet *ps)
 			return 0;
 	}
 
+	// NOTE(rnp): total event count check
+	{
+		u64 total_events = dd.dimensions.E[BeamformerRFDimension_Frames] * dd.dimensions.E[BeamformerRFDimension_Events];
+		if (!lib_error_check(total_events < BeamformerMaxAcquisitionCount, EventCountOverflow))
+			return 0;
+	}
+
 	// NOTE(rnp): generic parameter set checks
 	{
 		b32 result = 1;
@@ -529,28 +536,31 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 	sf->transducer_transforms_offset = offset;
 	offset += ps->transducer_tile_count[0] * ps->transducer_tile_count[1] * sizeof(*ps->transducer_transforms);
 
+	u32 events = dd.dimensions.E[BeamformerRFDimension_Events];
+	u32 frames = dd.dimensions.E[BeamformerRFDimension_Frames];
+
 	if (flags & BeamformerAcquisitionKindFlags_Sparse) {
 		sf->sparse_elements_offset += AlignUpPowerOfTwo(offset, 16);
-		offset += dd.dimensions.E[BeamformerRFDimension_Events] * sizeof(*ps->sparse_elements);
+		offset += events * frames * sizeof(*ps->sparse_elements);
 	}
 
 	if (flags & BeamformerAcquisitionKindFlags_MultiDepth) {
 		sf->focus_depths_offset = AlignUpPowerOfTwo(offset, 16);
-		offset += dd.dimensions.E[BeamformerRFDimension_Events] * sizeof(*ps->focus_depths);
+		offset += events * frames * sizeof(*ps->focus_depths);
 	}
 
 	if (flags & BeamformerAcquisitionKindFlags_MultiSteering) {
 		sf->origin_offsets_offset = AlignUpPowerOfTwo(offset, 16);
-		offset += dd.dimensions.E[BeamformerRFDimension_Events] * sizeof(*ps->origin_offsets);
+		offset += events * frames * sizeof(*ps->origin_offsets);
 
 		sf->tilting_angles_offset = AlignUpPowerOfTwo(offset, 16);
-		offset += dd.dimensions.E[BeamformerRFDimension_Events] * sizeof(*ps->tilting_angles_offset);
+		offset += events * frames * sizeof(*ps->tilting_angles);
 	}
 
 	// TODO(rnp): delete with above change
 	if (flags & BeamformerAcquisitionKindFlags_MultiOrientation) {
 		sf->transmit_receive_orientations_offset = AlignUpPowerOfTwo(offset, 16);
-		offset += dd.dimensions.E[BeamformerRFDimension_Events] * sizeof(u8);
+		offset += events * frames * sizeof(u8);
 	}
 
 

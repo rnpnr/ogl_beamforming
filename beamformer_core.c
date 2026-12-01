@@ -1292,7 +1292,7 @@ beamformer_reload_render_pipeline(VulkanHandle *pipeline, BeamformerShaderKind s
 
 function void
 do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame *frame,
-                  u64 input_pointer, u64 output_pointer, u32 shader_slot, u32 channel_offset)
+                  u64 input_pointer, u64 output_pointer, u32 shader_slot, u32 channel_offset, u32 event_offset)
 {
 	BeamformerComputeContext *cc = &beamformer_context->compute_context;
 
@@ -1344,6 +1344,7 @@ do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame
 			.origin_offset     = frame->origin_offset,
 			.tx_rx_orientation = frame->transmit_receive_orientation,
 			.readi_group       = frame->readi_group,
+			.event_offset      = event_offset,
 		};
 		memory_copy(pc.voxel_transform.E, frame->voxel_transform.E, sizeof(pc.voxel_transform));
 
@@ -1602,12 +1603,21 @@ complete_queue(BeamformerCtx *ctx, BeamformWorkQueue *q, Arena *arena)
 			// against vulkan spec to skip them so for simplicity we will default to for now
 			b32 pipeline_memory_barrier = 1; //gpu_info()->vendor == GPUVendor_NVIDIA;
 
+			u64 frame_byte_offset = beamformer_data_kind_byte_size[cp->input_data_description.kind];
+			frame_byte_offset *= cp->input_data_description.dimensions.E[BeamformerRFDimension_Channels];
+			frame_byte_offset *= cp->input_data_description.dimensions.E[BeamformerRFDimension_Events];
+			frame_byte_offset *= cp->input_data_description.dimensions.E[BeamformerRFDimension_Samples];
+			frame_byte_offset *= work->compute_context.parameters.raw_frame_index;
+
+			u32 frame_event_offset = work->compute_context.parameters.raw_frame_index
+			                         * cp->input_data_description.dimensions.E[BeamformerRFDimension_Events];
+
 			u32 total_channel_count = cp->input_data_description.dimensions.E[BeamformerRFDimension_Channels];
 			for (u32 channel_offset = 0;
 			     channel_offset < total_channel_count;
 			     channel_offset += BeamformerChunkChannelCount)
 			{
-				u64 rf_pointer = rf->buffer.gpu_pointer + slot * rf->active_rf_size;
+				u64 rf_pointer = rf->buffer.gpu_pointer + slot * rf->active_rf_size + frame_byte_offset;
 				rf_pointer += cp->raw_channel_byte_stride * channel_offset;
 
 				// NOTE(rnp): handle the case where the channel count is not a multiple of
@@ -1642,14 +1652,14 @@ complete_queue(BeamformerCtx *ctx, BeamformWorkQueue *q, Arena *arena)
 					u64 input_pointer  = (i == 0 && !special_handling) ? rf_pointer : pp_input_pointer;
 
 					if (i != 0) gpu_command_pipeline_barrier(cmd, pipeline_memory_barrier);
-					do_compute_shader(cmd, cp, frame, input_pointer, output_pointer, i, channel_offset);
+					do_compute_shader(cmd, cp, frame, input_pointer, output_pointer, i, channel_offset, frame_event_offset);
 					gpu_command_timestamp(cmd);
 				}
 			}
 
 			for (u32 i = cp->first_image_shader_index; i < cp->pipeline.shader_count; i++) {
 				gpu_command_pipeline_barrier(cmd, pipeline_memory_barrier);
-				do_compute_shader(cmd, cp, frame, 0, 0, i, 0);
+				do_compute_shader(cmd, cp, frame, 0, 0, i, 0, 0);
 				gpu_command_timestamp(cmd);
 			}
 

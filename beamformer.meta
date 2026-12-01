@@ -590,6 +590,7 @@
 			[origin_offset      F32]
 			[tx_rx_orientation  U16]
 			[readi_group        U16]
+			[event_offset       U32]
 		}
 	}
 

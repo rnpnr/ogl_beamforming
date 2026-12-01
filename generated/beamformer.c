@@ -287,6 +287,7 @@ typedef struct {
 	f32 origin_offset;
 	u16 tx_rx_orientation;
 	u16 readi_group;
+	u32 event_offset;
 } BeamformerDASPushConstants;
 
 typedef struct {
@@ -838,6 +839,7 @@ read_only str8 beamformer_shader_global_header_strings[] = {
 	"  float32_t origin_offset;\n"
 	"  uint16_t  tx_rx_orientation;\n"
 	"  uint16_t  readi_group;\n"
+	"  uint32_t  event_offset;\n"
 	"} pc;\n"
 	"\n"),
 	str8_comp(""
