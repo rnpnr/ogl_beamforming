@@ -83,7 +83,9 @@ execute_study(Arena *arena, Stream path, Options *options)
 	BeamformerDataDescriptor raw_description = {0};
 	BeamformerPushParameters push_parameters = {0};
 
-	if (!beamformer_parameter_set_from_zbp_file(&bp, &raw_description, &push_parameters, &raw_data, (char *)path.data, arena))
+	u32 data_frame_count;
+
+	if (!beamformer_parameter_set_from_zbp_file(&bp, &raw_description, &push_parameters, &data_frame_count, &raw_data, (char *)path.data, arena))
 		die("failed to load parameters file: %s\n", (char *)path.data);
 	stream_reset(&path, path_work_index);
 

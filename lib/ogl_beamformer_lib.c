@@ -436,8 +436,8 @@ beamformer_parameter_set_validate(BeamformerParameterSet *ps)
 
 	// NOTE(rnp): total event count check
 	{
-		u64 total_events = dd.dimensions.E[BeamformerRFDimension_Frames] * dd.dimensions.E[BeamformerRFDimension_Events];
-		if (!lib_error_check(total_events < BeamformerMaxAcquisitionCount, EventCountOverflow))
+		u32 events = dd.dimensions.E[BeamformerRFDimension_Events];
+		if (!lib_error_check(events < BeamformerMaxAcquisitionCount, EventCountOverflow))
 			return 0;
 	}
 
@@ -523,30 +523,29 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 	offset += ps->transducer_tile_count[0] * ps->transducer_tile_count[1] * sizeof(*ps->transducer_transforms);
 
 	u32 events = dd.dimensions.E[BeamformerRFDimension_Events];
-	u32 frames = dd.dimensions.E[BeamformerRFDimension_Frames];
 
 	if (flags & BeamformerAcquisitionKindFlags_Sparse) {
 		sf->sparse_elements_offset += AlignUpPowerOfTwo(offset, 16);
-		offset += events * frames * sizeof(*ps->sparse_elements);
+		offset += events * sizeof(*ps->sparse_elements);
 	}
 
 	if (flags & BeamformerAcquisitionKindFlags_MultiDepth) {
 		sf->focus_depths_offset = AlignUpPowerOfTwo(offset, 16);
-		offset += events * frames * sizeof(*ps->focus_depths);
+		offset += events * sizeof(*ps->focus_depths);
 	}
 
 	if (flags & BeamformerAcquisitionKindFlags_MultiSteering) {
 		sf->origin_offsets_offset = AlignUpPowerOfTwo(offset, 16);
-		offset += events * frames * sizeof(*ps->origin_offsets);
+		offset += events * sizeof(*ps->origin_offsets);
 
 		sf->tilting_angles_offset = AlignUpPowerOfTwo(offset, 16);
-		offset += events * frames * sizeof(*ps->tilting_angles);
+		offset += events * sizeof(*ps->tilting_angles);
 	}
 
 	// TODO(rnp): delete with above change
 	if (flags & BeamformerAcquisitionKindFlags_MultiOrientation) {
 		sf->transmit_receive_orientations_offset = AlignUpPowerOfTwo(offset, 16);
-		offset += events * frames * sizeof(u8);
+		offset += events * sizeof(u8);
 	}
 
 
@@ -847,9 +846,7 @@ function b32
 beamformer_start_compute_base(const BeamformerPushParameters *pp, BeamformerParameterRegister *reg)
 {
 	b32 result = 0;
-	if (lib_error_check(pp->view_plane_tag < BeamformerViewPlaneTag_Count, InvalidImagePlane) &&
-	    lib_error_check(pp->raw_frame_index < reg->data_description.dimensions.E[BeamformerRFDimension_Frames], RFFrameInvalid))
-	{
+	if (lib_error_check(pp->view_plane_tag < BeamformerViewPlaneTag_Count, InvalidImagePlane)) {
 		BeamformWork *work = try_push_work_queue();
 		if (work) {
 			BeamformerSharedMemory *sm = g_beamformer_library_context.bp;
@@ -910,7 +907,6 @@ beamformer_parameter_set_from_simple(BeamformerParameterSet *set, BeamformerSimp
 	set->sample_count        = bp->sample_count;
 	set->receive_event_count = bp->acquisition_count;
 	set->data_channel_count  = bp->channel_count;
-	set->frame_count         = 1;
 
 	set->transducer_channel_count[0] = bp->channel_count;
 	set->transducer_channel_count[1] = bp->channel_count;

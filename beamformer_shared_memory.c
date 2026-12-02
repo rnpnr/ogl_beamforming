@@ -368,7 +368,6 @@ beamformer_data_descriptor_for_compute_parameters(BeamformerComputeParameters *c
 	result.layout        = BeamformerDataLayout_ChannelEventSample;
 	result.kind          = cp->data_kind;
 	result.contrast_mode = cp->contrast_mode;
-	result.dimensions.E[BeamformerRFDimension_Frames]   = cp->frame_count;
 	result.dimensions.E[BeamformerRFDimension_Channels] = cp->data_channel_count;
 	result.dimensions.E[BeamformerRFDimension_Events]   = cp->receive_event_count;
 	result.dimensions.E[BeamformerRFDimension_Samples]  = cp->sample_count;

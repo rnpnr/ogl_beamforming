@@ -43,7 +43,6 @@ typedef enum {
 	BeamformerRFDimension_Channels = 0,
 	BeamformerRFDimension_Events   = 1,
 	BeamformerRFDimension_Samples  = 2,
-	BeamformerRFDimension_Frames   = 3,
 	BeamformerRFDimension_Count,
 } BeamformerRFDimension;
 
@@ -287,7 +286,6 @@ typedef struct {
 	f32 origin_offset;
 	u16 tx_rx_orientation;
 	u16 readi_group;
-	u32 event_offset;
 } BeamformerDASPushConstants;
 
 typedef struct {
@@ -385,7 +383,6 @@ typedef struct {
 	v2                            transducer_element_pitch;
 	BeamformerDataKind            data_kind;
 	BeamformerContrastMode        contrast_mode;
-	u32                           frame_count;
 	u32                           data_channel_count;
 	u32                           receive_event_count;
 	u32                           sample_count;
@@ -422,7 +419,6 @@ typedef struct {
 	v2                             transducer_element_pitch;
 	BeamformerDataKind             data_kind;
 	BeamformerContrastMode         contrast_mode;
-	u32                            frame_count;
 	u32                            data_channel_count;
 	u32                            receive_event_count;
 	u32                            sample_count;
@@ -457,7 +453,6 @@ typedef struct {
 	v2                            transducer_element_pitch;
 	BeamformerDataKind            data_kind;
 	BeamformerContrastMode        contrast_mode;
-	u32                           frame_count;
 	u32                           data_channel_count;
 	u32                           receive_event_count;
 	u32                           sample_count;
@@ -484,7 +479,6 @@ typedef struct {
 
 typedef struct {
 	m4                     voxel_transform;
-	u32                    raw_frame_index;
 	f32                    focus_depth;
 	f32                    steering_angle;
 	f32                    origin_offset;
@@ -851,7 +845,6 @@ read_only str8 beamformer_shader_global_header_strings[] = {
 	"  float32_t origin_offset;\n"
 	"  uint16_t  tx_rx_orientation;\n"
 	"  uint16_t  readi_group;\n"
-	"  uint32_t  event_offset;\n"
 	"} pc;\n"
 	"\n"),
 	str8_comp(""

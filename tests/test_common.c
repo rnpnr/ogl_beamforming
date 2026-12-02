@@ -145,6 +145,7 @@ function b32
 beamformer_parameter_set_from_zbp_file(BeamformerParameterSet *bp,
                                        BeamformerDataDescriptor *raw_description,
                                        BeamformerPushParameters *push,
+                                       u32 *data_frame_count,
                                        ZBP_Data *raw_data, char *path, Arena *arena)
 {
 	str8 raw = os_read_entire_file(arena, path);
@@ -164,7 +165,7 @@ beamformer_parameter_set_from_zbp_file(BeamformerParameterSet *bp,
 		bp->sample_count        = header->sample_count;
 		bp->data_channel_count  = header->channel_count;
 		bp->receive_event_count = header->receive_event_count;
-		bp->frame_count         = 1;
+		*data_frame_count       = 1;
 
 		bp->sampling_mode          = BeamformerSamplingMode_4X;
 		bp->acquisition_kind       = header->beamform_mode;
@@ -259,7 +260,7 @@ beamformer_parameter_set_from_zbp_file(BeamformerParameterSet *bp,
 		bp->sample_count        = header->sample_count;
 		bp->data_channel_count  = header->channel_count;
 		bp->receive_event_count = header->receive_event_count;
-		bp->frame_count         = header->raw_data_dimension[2];
+		*data_frame_count       = header->raw_data_dimension[2];
 
 		bp->sampling_mode          = zbp_sampling_mode_to_beamformer[header->sampling_mode];
 		bp->acquisition_kind       = (BeamformerAcquisitionKind)header->acquisition_mode;
@@ -315,7 +316,7 @@ beamformer_parameter_set_from_zbp_file(BeamformerParameterSet *bp,
 		bp->sample_count        = header->sample_count;
 		bp->data_channel_count  = header->channel_count;
 		bp->receive_event_count = header->receive_event_count;
-		bp->frame_count         = header->raw_data_dimension[2];
+		*data_frame_count       = header->raw_data_dimension[2];
 
 		bp->sampling_mode      = zbp_sampling_mode_to_beamformer[header->sampling_mode];
 		bp->acquisition_kind   = (BeamformerAcquisitionKind)header->acquisition_mode;

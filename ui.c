@@ -5354,14 +5354,13 @@ beamformer_ui_frame(void)
 			beamformer_queue_compute(beamformer_context, (BeamformerComputeWorkContext){
 				.parameter_register_index = f->compute_plan_index,
 				.parameters = {
-					.view_plane_tag    = f->view_plane_tag,
-					.voxel_transform   = cp->last_voxel_transform,
-					.raw_frame_index   = 0,
-					.focus_depth       = f->focus_depth,
-					.steering_angle    = f->steering_angle,
-					.origin_offset     = f->origin_offset,
+					.view_plane_tag  = f->view_plane_tag,
+					.voxel_transform = cp->last_voxel_transform,
+					.focus_depth     = f->focus_depth,
+					.steering_angle  = f->steering_angle,
+					.origin_offset   = f->origin_offset,
 					.transmit_receive_orientation = f->transmit_receive_orientation,
-					//.readi_group       = f->readi_group,
+					//.readi_group   = f->readi_group,
 				},
 			});
 		}

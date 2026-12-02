@@ -41,7 +41,6 @@
 	Channels
 	Events
 	Samples
-	Frames
 }
 
 @Table([name dim1 dim2 dim3])  DataLayoutTable
@@ -247,7 +246,6 @@
 
 	[data_kind                DataKind             ]
 	[contrast_mode            ContrastMode         ]
-	[frame_count              U32                  ]
 	[data_channel_count       U32                  ]
 	[receive_event_count      U32                  ]
 	[sample_count             U32                  ]
@@ -309,7 +307,6 @@
 @Struct PushParameters
 {
 	[voxel_transform               M4]
-	[raw_frame_index              U32]
 	[focus_depth                  F32]
 	[steering_angle               F32]
 	[origin_offset                F32]
@@ -588,7 +585,6 @@
 			[origin_offset      F32]
 			[tx_rx_orientation  U16]
 			[readi_group        U16]
-			[event_offset       U32]
 		}
 	}
 

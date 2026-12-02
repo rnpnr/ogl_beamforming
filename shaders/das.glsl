@@ -316,7 +316,7 @@ RESULT_TYPE RCA(const vec3 world_point)
 		const bool rx_rows           = RX_ORIENTATION(tx_rx_orientation) == RCAOrientation_Rows;
 
 		vec2  xdc_world_point = rca_plane_projection((xdc_transform * vec4(world_point, 1)).xyz, rx_rows);
-		f32   transmit_index  = sample_index(rca_transmit_distance(world_point, pc.event_offset + acquisition, tx_rx_orientation));
+		f32   transmit_index  = sample_index(rca_transmit_distance(world_point, acquisition, tx_rx_orientation));
 
 		u64 rf_pointer = rf_data_pointer(0u, acquisition);
 
@@ -364,7 +364,7 @@ RESULT_TYPE HERCULES(const vec3 world_point)
 		u64 rf_pointer = rf_data_pointer(u32(chunk_channel), u32(Sparse));
 
 		for (f32 transmit = f32(Sparse); transmit < f32(AcquisitionCount); transmit += 1.f) {
-			f32 tx_channel = Sparse ? f32(S16(HeapBase + SparseElements - 2 * u32(Sparse)).x[pc.event_offset + u32(transmit)]) : transmit;
+			f32 tx_channel = Sparse ? f32(S16(HeapBase + SparseElements - 2 * u32(Sparse)).x[u32(transmit)]) : transmit;
 
 			f32 element_transmit_delta_squared = tx_world_point - tx_channel * tx_pitch;
 			element_transmit_delta_squared *= element_transmit_delta_squared;
@@ -409,7 +409,7 @@ RESULT_TYPE FORCES(const vec3 world_point)
 			u32 index = acquisition + transmit;
 			if (!AcquisitionChunkSafe && index >= AcquisitionCount)
 				break;
-			f32 tx_channel = Sparse ? f32(S16(HeapBase + SparseElements - 2 * u32(Sparse)).x[pc.event_offset + index]) : f32(index);
+			f32 tx_channel = Sparse ? f32(S16(HeapBase + SparseElements - 2 * u32(Sparse)).x[index]) : f32(index);
 			f32 transmit_delta = lateral_coord - element_pitch * tx_channel;
 			transmit_indices[transmit] = sample_index(sqrt(transmit_oopz_squared + transmit_delta * transmit_delta));
 		}
