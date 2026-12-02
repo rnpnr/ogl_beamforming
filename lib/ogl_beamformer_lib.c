@@ -284,8 +284,11 @@ function BeamformerMemoryAllocation *
 beamformer_page_allocate(BeamformerPageAllocatorContext *ctx, void *memory, u32 page_size,
                          b32 reverse, ArenaAllocateInfo info)
 {
-	u64 expected = 0;
-	spin_while_false(atomic_cas_u64(&ctx->lock, &expected, 1));
+	for (;;) {
+		u64 expected = 0;
+		if (atomic_cas_u64(&ctx->lock, &expected, 1))
+			break;
+	}
 
 	u64 needed_size = AlignUpPowerOfTwo(info.size * info.count + sizeof(BeamformerMemoryAllocation), info.align);
 	u32 page_count  = DivRoundUp(needed_size, page_size);

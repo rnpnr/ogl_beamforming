@@ -344,8 +344,12 @@ beamformer_shared_memory_allocation_release(BeamformerSharedMemory *sm, Beamform
 {
 	assert(beamformer_shared_memory_handle_kind(handle.v) == BeamformerSharedMemoryHandleKind_Memory);
 
-	u64 expected = 0;
-	spin_while_false(atomic_cas_u64(&sm->transient.lock, &expected, 1));
+	for (;;) {
+		u64 expected = 0;
+		if (atomic_cas_u64(&sm->transient.lock, &expected, 1))
+			break;
+	}
+
 	{
 		u64 page = beamformer_shared_memory_handle_payload(handle.v);
 		u8 *base = (u8 *)sm + sm->transient.offset;
