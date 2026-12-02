@@ -288,6 +288,7 @@ beamformer_page_allocate(BeamformerPageAllocatorContext *ctx, void *memory, u32 
 		u64 expected = 0;
 		if (atomic_cas_u64(&ctx->lock, &expected, 1))
 			break;
+		cpu_yield();
 	}
 
 	u64 needed_size = AlignUpPowerOfTwo(info.size * info.count + sizeof(BeamformerMemoryAllocation), info.align);

@@ -348,6 +348,7 @@ beamformer_shared_memory_allocation_release(BeamformerSharedMemory *sm, Beamform
 		u64 expected = 0;
 		if (atomic_cas_u64(&sm->transient.lock, &expected, 1))
 			break;
+		cpu_yield();
 	}
 
 	{
