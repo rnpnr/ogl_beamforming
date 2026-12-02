@@ -10,6 +10,11 @@
 
 BEAMFORMER_HANDLE(BeamformerSharedMemoryAllocationHandle);
 
+// IMPORTANT(rnp): parameter register access is done across processes. to keep
+// access consistent the only member that is reliable in both processes is
+// transient_handle. The only valid access is:
+//   value = atomic_swap_u64(&transient_handle.v, other_value)
+// if value is non-zero caller is responsible for releasing it.
 typedef struct {
 	u32 first_page;
 	u32 page_count;
@@ -351,4 +356,21 @@ beamformer_shared_memory_allocation_release(BeamformerSharedMemory *sm, Beamform
 		sm->transient.first_free_page = next_free;
 	}
 	atomic_store_u64(&sm->transient.lock, 0);
+}
+
+function BeamformerDataDescriptor
+beamformer_data_descriptor_for_compute_parameters(BeamformerComputeParameters *cp)
+{
+	static_assert(offsetof(BeamformerComputeParameters, emission_parameters) == 0 &&
+	              offsetof(BeamformerParameterSet, emission_parameters) == 0, "go fix callers");
+
+	BeamformerDataDescriptor result = {0};
+	result.layout        = BeamformerDataLayout_ChannelEventSample;
+	result.kind          = cp->data_kind;
+	result.contrast_mode = cp->contrast_mode;
+	result.dimensions.E[BeamformerRFDimension_Frames]   = cp->frame_count;
+	result.dimensions.E[BeamformerRFDimension_Channels] = cp->data_channel_count;
+	result.dimensions.E[BeamformerRFDimension_Events]   = cp->receive_event_count;
+	result.dimensions.E[BeamformerRFDimension_Samples]  = cp->sample_count;
+	return result;
 }

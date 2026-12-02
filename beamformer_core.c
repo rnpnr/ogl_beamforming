@@ -340,10 +340,8 @@ beamformer_compute_plan_for_register(BeamformerComputeContext *cc, BeamformerSha
 function void
 beamformer_compute_plan_intern_parameter_set(BeamformerComputePlan *cp, BeamformerSharedMemory *sm, u32 register_index)
 {
-	BeamformerParameterRegister *reg = sm->parameter_registers + register_index;
-
 	BeamformerSharedMemoryAllocationHandle transient_memory;
-	transient_memory.v = atomic_swap_u64(&reg->transient_handle.v, 0);
+	transient_memory.v = atomic_swap_u64(&sm->parameter_registers[register_index].transient_handle.v, 0);
 	// NOTE(rnp): in the unlikely case that the library released this before beamformer
 	// got here we need to just give up
 	if (!transient_memory.v)
@@ -356,7 +354,6 @@ beamformer_compute_plan_intern_parameter_set(BeamformerComputePlan *cp, Beamform
 	              offsetof(BeamformerComputeParameters, emission_parameters)
 	              == offsetof(BeamformerParameterSetFlat, emission_parameters), "");
 	memory_copy(&cp->compute_parameters, fs, sizeof(cp->compute_parameters));
-	memory_copy(&cp->input_data_description, &reg->data_description, sizeof(cp->input_data_description));
 
 	cp->compute_parameters.output_points.xyz = das_valid_points(fs->output_points.xyz);
 
@@ -604,7 +601,7 @@ function void
 beamformer_compute_plan_commit(BeamformerComputePlan *cp, Arena *scratch)
 {
 	BeamformerComputeParameters *params = &cp->compute_parameters;
-	BeamformerDataDescriptor    *dd     = &cp->input_data_description;
+	BeamformerDataDescriptor    dd[1]   = {beamformer_data_descriptor_for_compute_parameters(params)};
 
 	b32 demodulate = (params->reconstruction_flags & BeamformerReconstructionFlags_Demodulate) != 0;
 	f32 sampling_frequency = params->sampling_frequency;
@@ -1550,8 +1547,8 @@ complete_queue(BeamformerCtx *ctx, BeamformWorkQueue *q, Arena *arena)
 
 			BeamformerFrame *frame  = beamformer_frame_next(cs, cp->compute_parameters.output_points.xyz, cp->iq_pipeline);
 			frame->acquisition_kind = cp->compute_parameters.acquisition_kind;
-			frame->contrast_mode    = cp->input_data_description.contrast_mode;
-			frame->compound_count   = cp->input_data_description.dimensions.E[BeamformerRFDimension_Events];
+			frame->contrast_mode    = cp->compute_parameters.contrast_mode;
+			frame->compound_count   = cp->compute_parameters.receive_event_count;
 			frame->view_plane_tag   = work->compute_context.parameters.view_plane_tag;
 			frame->focus_depth      = work->compute_context.parameters.focus_depth;
 			frame->steering_angle   = work->compute_context.parameters.steering_angle;
@@ -1603,16 +1600,16 @@ complete_queue(BeamformerCtx *ctx, BeamformWorkQueue *q, Arena *arena)
 			// against vulkan spec to skip them so for simplicity we will default to for now
 			b32 pipeline_memory_barrier = 1; //gpu_info()->vendor == GPUVendor_NVIDIA;
 
-			u64 frame_byte_offset = beamformer_data_kind_byte_size[cp->input_data_description.kind];
-			frame_byte_offset *= cp->input_data_description.dimensions.E[BeamformerRFDimension_Channels];
-			frame_byte_offset *= cp->input_data_description.dimensions.E[BeamformerRFDimension_Events];
-			frame_byte_offset *= cp->input_data_description.dimensions.E[BeamformerRFDimension_Samples];
+			u64 frame_byte_offset = beamformer_data_kind_byte_size[cp->compute_parameters.data_kind];
+			frame_byte_offset *= cp->compute_parameters.data_channel_count;
+			frame_byte_offset *= cp->compute_parameters.receive_event_count;
+			frame_byte_offset *= cp->compute_parameters.sample_count;
 			frame_byte_offset *= work->compute_context.parameters.raw_frame_index;
 
 			u32 frame_event_offset = work->compute_context.parameters.raw_frame_index
-			                         * cp->input_data_description.dimensions.E[BeamformerRFDimension_Events];
+			                         * cp->compute_parameters.receive_event_count;
 
-			u32 total_channel_count = cp->input_data_description.dimensions.E[BeamformerRFDimension_Channels];
+			u32 total_channel_count = cp->compute_parameters.data_channel_count;
 			for (u32 channel_offset = 0;
 			     channel_offset < total_channel_count;
 			     channel_offset += BeamformerChunkChannelCount)

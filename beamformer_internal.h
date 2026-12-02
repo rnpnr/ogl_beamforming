@@ -341,7 +341,6 @@ typedef struct {
 
 	GPUBuffer gpu_temp_arena;
 
-	BeamformerDataDescriptor    input_data_description;
 	BeamformerComputeParameters compute_parameters;
 	// TODO(rnp): better way of storing this. we need to be able to call compute_plan_commit
 	// after the transient data is removed from the shared memory region and get the same

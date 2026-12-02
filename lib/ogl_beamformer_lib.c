@@ -411,24 +411,10 @@ beamformer_lib_validate_data_descriptor(BeamformerDataDescriptor dd)
 	return 1;
 }
 
-function BeamformerDataDescriptor
-beamformer_data_descriptor_for_parameter_set(BeamformerParameterSet *ps)
-{
-	BeamformerDataDescriptor result = {0};
-	result.layout        = BeamformerDataLayout_ChannelEventSample;
-	result.kind          = ps->data_kind;
-	result.contrast_mode = ps->contrast_mode;
-	result.dimensions.E[BeamformerRFDimension_Frames]   = ps->frame_count;
-	result.dimensions.E[BeamformerRFDimension_Channels] = ps->channel_count;
-	result.dimensions.E[BeamformerRFDimension_Events]   = ps->receive_event_count;
-	result.dimensions.E[BeamformerRFDimension_Samples]  = ps->sample_count;
-	return result;
-}
-
 function b32
 beamformer_parameter_set_validate(BeamformerParameterSet *ps)
 {
-	BeamformerDataDescriptor dd = beamformer_data_descriptor_for_parameter_set(ps);
+	BeamformerDataDescriptor dd = beamformer_data_descriptor_for_compute_parameters((BeamformerComputeParameters *)ps);
 	// NOTE(rnp): not an error here for contrast mode to be unknown. want ui to display "unknown"
 	if (!beamformer_lib_validate_data_descriptor(dd) &&
 	    g_beamformer_library_context.last_error != BeamformerLibErrorKind_InvalidContrastMode)
@@ -524,7 +510,7 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 
 	u64 flags = beamformer_acquisition_kind_flags[ps->acquisition_kind];
 
-	BeamformerDataDescriptor dd = beamformer_data_descriptor_for_parameter_set(ps);
+	BeamformerDataDescriptor dd = beamformer_data_descriptor_for_compute_parameters((BeamformerComputeParameters *)ps);
 
 	BeamformerParameterSetFlat sf[1] = {{beamformer_parameter_set_dynamic_field_init_literal}};
 
@@ -923,7 +909,7 @@ beamformer_parameter_set_from_simple(BeamformerParameterSet *set, BeamformerSimp
 	set->contrast_mode       = bp->contrast_mode;
 	set->sample_count        = bp->sample_count;
 	set->receive_event_count = bp->acquisition_count;
-	set->channel_count       = bp->channel_count;
+	set->data_channel_count  = bp->channel_count;
 	set->frame_count         = 1;
 
 	set->transducer_channel_count[0] = bp->channel_count;

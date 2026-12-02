@@ -245,6 +245,13 @@
 	[transducer_tile_count    U16                 2]
 	[transducer_element_pitch V2                   ]
 
+	[data_kind                DataKind             ]
+	[contrast_mode            ContrastMode         ]
+	[frame_count              U32                  ]
+	[data_channel_count       U32                  ]
+	[receive_event_count      U32                  ]
+	[sample_count             U32                  ]
+
 	[reconstruction_flags     ReconstructionFlags  ]
 	[acquisition_kind         AcquisitionKind      ]
 	[decode_mode              DecodeMode           ]
@@ -267,15 +274,6 @@
 @Struct ParameterSet
 {
 	@Expand(ComputeParameters) [`$(name)` `$(type)` `$(elements)`]
-
-	// NOTE(rnp): not put in ParameterSetFlat. These fields get copied into parameter register.
-	[data_kind           DataKind    ]
-	[contrast_mode       ContrastMode]
-	[frame_count         U32         ]
-	[channel_count       U32         ]
-	[receive_event_count U32         ]
-	[sample_count        U32         ]
-
 	@Expand(DynamicLibraryParametersTable) [`$(name)` `$(type)` 0]
 }
 @Library @Struct ParameterSet

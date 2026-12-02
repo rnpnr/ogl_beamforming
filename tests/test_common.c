@@ -162,7 +162,7 @@ beamformer_parameter_set_from_zbp_file(BeamformerParameterSet *bp,
 		ZBP_HeaderV1 *header = (ZBP_HeaderV1 *)raw.data;
 
 		bp->sample_count        = header->sample_count;
-		bp->channel_count       = header->channel_count;
+		bp->data_channel_count  = header->channel_count;
 		bp->receive_event_count = header->receive_event_count;
 		bp->frame_count         = 1;
 
@@ -257,7 +257,7 @@ beamformer_parameter_set_from_zbp_file(BeamformerParameterSet *bp,
 		bp->data_kind           = (BeamformerDataKind)header->raw_data_kind;
 		bp->contrast_mode       = (BeamformerContrastMode)header->contrast_mode;
 		bp->sample_count        = header->sample_count;
-		bp->channel_count       = header->channel_count;
+		bp->data_channel_count  = header->channel_count;
 		bp->receive_event_count = header->receive_event_count;
 		bp->frame_count         = header->raw_data_dimension[2];
 
@@ -313,7 +313,7 @@ beamformer_parameter_set_from_zbp_file(BeamformerParameterSet *bp,
 		bp->data_kind           = (BeamformerDataKind)header->raw_data_kind;
 		bp->contrast_mode       = (BeamformerContrastMode)header->contrast_mode;
 		bp->sample_count        = header->sample_count;
-		bp->channel_count       = header->channel_count;
+		bp->data_channel_count  = header->channel_count;
 		bp->receive_event_count = header->receive_event_count;
 		bp->frame_count         = header->raw_data_dimension[2];
 
