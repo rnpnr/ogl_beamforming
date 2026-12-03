@@ -353,6 +353,7 @@ beamformer_page_allocate(BeamformerPageAllocatorContext *ctx, void *memory, u32 
 		result->page_count = page_count;
 	}
 
+	store_fence();
 	atomic_store_u64(&ctx->lock, 0);
 
 	return result;
@@ -815,7 +816,10 @@ beamformer_push_data_base(const void *data, BeamformerSharedMemory *sm, i32 time
 				}
 			}
 
-			atomic_store_u64(&sm->rf_handle.v, rf_handle.v);
+			BeamformerSharedMemoryAllocationHandle old_handle;
+			old_handle.v = atomic_swap_u64(&sm->rf_handle.v, rf_handle.v);
+			assert(old_handle.v == 0);
+
 			g_beamformer_library_context.new_rf = 1;
 			result = 1;
 		}

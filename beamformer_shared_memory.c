@@ -297,43 +297,48 @@ beamformer_shared_memory_release_pages(u8 *base, u32 first_free_page, u32 page, 
 		to_free->next_page = page;
 		to_free->prev_page = page;
 	} else {
-		u32 current = first_free_page;
-		BeamformerFreePageRun *pr = (void *)(base + page_size * current);
+		u32 pr_page = first_free_page;
+		BeamformerFreePageRun *pr = (void *)(base + page_size * pr_page);
 		while (pr->next_page != first_free_page && pr->next_page < page) {
-			current = pr->next_page;
-			pr = (void *)(base + page_size * current);
+			pr_page = pr->next_page;
+			pr = (void *)(base + page_size * pr_page);
 		}
 
 		u32 next_page = pr->next_page;
 		BeamformerFreePageRun *next = (void *)(base + page_size * next_page);
-		if (current + pr->page_count == page) {
+		if (pr_page + pr->page_count == page) {
 			// NOTE(rnp): merge with previous run
 			pr->page_count += count;
-			if (current + pr->page_count == next_page) {
+			if (pr_page + pr->page_count == next_page) {
 				// NOTE(rnp): merge with next run
 				pr->page_count += next->page_count;
 				pr->next_page = next->next_page;
 				BeamformerFreePageRun *next_next = (void *)(base + page_size * next->next_page);
-				next_next->prev_page = current;
+				next_next->prev_page = pr_page;
 			}
 			result = first_free_page;
-		} else if (page + count == next_page) {
+		} else if (page + count == pr_page) {
 			// NOTE(rnp): merge with next run
-			to_free->page_count += next->page_count;
-			to_free->next_page = next->next_page;
+			to_free->page_count += pr->page_count;
+			to_free->next_page = pr->next_page;
 			to_free->prev_page = pr->prev_page;
 
-			BeamformerFreePageRun *next_next = (void *)(base + page_size * next->next_page);
-			pr->next_page = next_next->prev_page = page;
+			next->prev_page = page;
 
-			result = next_page == first_free_page ? page : first_free_page;
+			// NOTE(rnp): if run was only free run then to_free becomes only run
+			if (next_page == pr_page)
+				to_free->next_page = to_free->prev_page = page;
+
+			if (next_page != first_free_page)
+				result = first_free_page;
 		} else {
 			// NOTE(rnp): insert new run
 			to_free->next_page = next_page;
-			to_free->prev_page = current;
+			to_free->prev_page = pr_page;
 			pr->next_page = next->prev_page = page;
 
-			result = page < first_free_page ? page : first_free_page;
+			if (page >= first_free_page)
+				result = first_free_page;
 		}
 	}
 	return result;
@@ -351,15 +356,15 @@ beamformer_shared_memory_allocation_release(BeamformerSharedMemory *sm, Beamform
 		cpu_yield();
 	}
 
-	{
-		u64 page = beamformer_shared_memory_handle_payload(handle.v);
-		u8 *base = (u8 *)sm + sm->transient.offset;
-		BeamformerMemoryAllocation *ma = (void *)(base + page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
-		u32 next_free = beamformer_shared_memory_release_pages(base, sm->transient.first_free_page,
-		                                                       page, ma->page_count,
-		                                                       BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
-		sm->transient.first_free_page = next_free;
-	}
+	u64 page = beamformer_shared_memory_handle_payload(handle.v);
+	u8 *base = (u8 *)sm + sm->transient.offset;
+	BeamformerMemoryAllocation *ma = (void *)(base + page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
+	u32 next_free = beamformer_shared_memory_release_pages(base, sm->transient.first_free_page,
+	                                                       page, ma->page_count,
+	                                                       BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
+	sm->transient.first_free_page = next_free;
+
+	store_fence();
 	atomic_store_u64(&sm->transient.lock, 0);
 }
 
