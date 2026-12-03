@@ -644,6 +644,7 @@ beamformer_maximum_frames_for_parameters(BeamformerParameterSet *bp)
 		u64 buffer_size = g_beamformer_library_context.bp->beamformed_frame_buffer_size;
 		u64 frame_size  = Max(1, bp->output_points.x) * Max(1, bp->output_points.y) * Max(1, bp->output_points.z)
 		                  * beamformer_data_kind_byte_size[BeamformerDataKind_Float32Complex];
+		frame_size = AlignUpPowerOfTwo(frame_size, BeamformerFrameAlignment);
 		result = buffer_size / frame_size;
 	}
 	return result;

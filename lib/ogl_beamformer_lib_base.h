@@ -103,7 +103,7 @@ BEAMFORMER_LIB_EXPORT uint32_t beamformer_start_compute(const BeamformerPushPara
  * count: Number of frames to return.
  *
  * NOTE:
- * - Individual frame sizes are rounded up to 64 byte alignment prior to export
+ * - Individual frame sizes are rounded up to BeamformerFrameAlignment bytes to prior export
  *
  * - Frame size is not guarenteed to be consistent between frames,
  *   it is the callers responsibility to know the correct dimensions of each frame.
