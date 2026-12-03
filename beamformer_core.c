@@ -411,8 +411,9 @@ beamformer_gpu_buffer_from_frame(BeamformerFrame *frame)
 function u64
 beamformer_frame_byte_size(iv3 points, BeamformerDataKind kind)
 {
+	static_assert(IsPowerOfTwo(BeamformerFrameAlignment), "");
 	u64 result = points.x * points.y * points.z * beamformer_data_kind_byte_size[kind];
-	result = round_up_to(result, 64);
+	result = AlignUpPowerOfTwo(result, BeamformerFrameAlignment);
 	return result;
 }
 
@@ -1444,7 +1445,7 @@ complete_queue(BeamformerCtx *ctx, BeamformWorkQueue *q, Arena *arena)
 				for (u32 export_count = 0; export_count < req_count; export_count++, frame_idx++) {
 					BeamformerFrame *f = bl->frames + frame_idx % countof(bl->frames);
 					u64 frame_size = beamformer_frame_byte_size(f->points, f->data_kind);
-					assert((frame_size & 63) == 0);
+					assert((frame_size & (BeamformerFrameAlignment - 1)) == 0);
 					// NOTE(tkh) we don't want to assume that all req_count frames are the same size,
 					// so we either need to count the total size of all requested frames first or
 					// just fill up as much as possible.
