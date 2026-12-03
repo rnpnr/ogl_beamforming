@@ -6,6 +6,7 @@
 #define BeamformerChunkChannelCount        (16)
 #define BeamformerMaxComputeShaderStages   (16)
 #define BeamformerMaxBacklogFrames         (4096)
+#define BeamformerFrameAlignment           (64)
 #define BeamformerMaxRawDataFramesInFlight (3)
 #define BeamformerMaxAcquisitionCount      (65535)
 #define BeamformerParameterRegistersCount  (256)

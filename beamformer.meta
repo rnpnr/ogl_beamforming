@@ -1,6 +1,7 @@
 @Constant(16)     ChunkChannelCount
 @Constant(16)     MaxComputeShaderStages
 @Constant(4096)   MaxBacklogFrames
+@Constant(64)     FrameAlignment
 @Constant(3)      MaxRawDataFramesInFlight
 @Constant(65535)  MaxAcquisitionCount
 @Constant(256)    ParameterRegistersCount
