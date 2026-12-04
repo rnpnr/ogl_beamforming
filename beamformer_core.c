@@ -1015,12 +1015,6 @@ beamformer_compute_plan_commit(BeamformerComputePlan *cp, Arena *scratch)
 					                                      .name = str8("tilting_angles"));
 				}
 
-				if (cp->dynamic_parameters.transmit_receive_orientations) {
-					db->TransmitReceiveOrientations = gpu_resource_push(resource_builder, u8, db->AcquisitionCount,
-					                                                    .data = cp->dynamic_parameters.transmit_receive_orientations,
-					                                                    .name = str8("transmit_receive_orientations"));
-				}
-
 				if (sparse) {
 					db->SparseElements = gpu_resource_push(resource_builder, i16, db->AcquisitionCount,
 					                                       .data = cp->dynamic_parameters.sparse_elements,

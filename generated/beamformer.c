@@ -221,7 +221,6 @@ typedef struct {
 	u32 Hadamard;
 	u32 IncoherentFrame;
 	u32 SparseElements;
-	u32 TransmitReceiveOrientations;
 	u32 TransducerTransforms;
 	u32 FocusDepths;
 	u32 OriginOffsets;
@@ -407,7 +406,6 @@ typedef struct {
 	f32 *focus_depths;
 	f32 *tilting_angles;
 	f32 *origin_offsets;
-	u8  *transmit_receive_orientations;
 	f32 *input_filter_generic_weights;
 } BeamformerDynamicComputeParameters;
 
@@ -440,9 +438,9 @@ typedef struct {
 	f32                           *focus_depths;
 	f32                           *tilting_angles;
 	f32                           *origin_offsets;
-	u8                            *transmit_receive_orientations;
 	f32                           *input_filter_generic_weights;
 	u16                           *channel_mapping;
+	u8                            *transmit_receive_orientations;
 } BeamformerParameterSet;
 
 typedef struct {
@@ -474,8 +472,8 @@ typedef struct {
 	u32                           focus_depths_offset;
 	u32                           tilting_angles_offset;
 	u32                           origin_offsets_offset;
-	u32                           transmit_receive_orientations_offset;
 	u32                           input_filter_generic_weights_offset;
+	u32                           row_receive_count;
 } BeamformerParameterSetFlat;
 
 typedef struct {
@@ -593,25 +591,24 @@ read_only MetaStructMember *meta_struct_members_by_id[] = {
 		{18, 24, 1, 0},
 		{18, 28, 1, 0},
 		{18, 32, 1, 0},
-		{18, 36, 1, 0},
-		{10, 40, 1, 0},
-		{18, 44, 1, 0},
+		{10, 36, 1, 0},
+		{18, 40, 1, 0},
+		{19, 44, 1, 0},
+		{19, 46, 1, 0},
 		{19, 48, 1, 0},
 		{19, 50, 1, 0},
 		{19, 52, 1, 0},
 		{19, 54, 1, 0},
 		{19, 56, 1, 0},
 		{19, 58, 1, 0},
-		{19, 60, 1, 0},
-		{19, 62, 1, 0},
+		{8,  60, 1, 0},
 		{8,  64, 1, 0},
 		{8,  68, 1, 0},
 		{8,  72, 1, 0},
 		{8,  76, 1, 0},
-		{8,  80, 1, 0},
+		{18, 80, 1, 0},
 		{18, 84, 1, 0},
 		{18, 88, 1, 0},
-		{18, 92, 1, 0},
 	},
 	(MetaStructMember []){
 		{18, 0, 1, 0},
@@ -663,7 +660,6 @@ read_only str8 *meta_struct_member_names_by_id[] = {
 		str8_comp("Hadamard"),
 		str8_comp("IncoherentFrame"),
 		str8_comp("SparseElements"),
-		str8_comp("TransmitReceiveOrientations"),
 		str8_comp("TransducerTransforms"),
 		str8_comp("FocusDepths"),
 		str8_comp("OriginOffsets"),
@@ -710,7 +706,7 @@ read_only str8 *meta_struct_member_names_by_id[] = {
 read_only MetaStructInfo meta_struct_info_by_id[] = {
 	{str8_comp("DecodeBakeParameters"),             11, 44, 0},
 	{str8_comp("FilterBakeParameters"),             12, 48, 0},
-	{str8_comp("DASBakeParameters"),                28, 96, 0},
+	{str8_comp("DASBakeParameters"),                27, 92, 0},
 	{str8_comp("CoherencyWeightingBakeParameters"), 3,  12, 0},
 	{str8_comp("ReshapeBakeParameters"),            9,  36, 0},
 };
@@ -992,39 +988,36 @@ read_only u8 beamformer_shader_push_constant_sizes[] = {
 };
 
 #define beamformer_parameter_set_dynamic_field_init_literal \
-	.transducer_transforms_offset         = -1u, \
-	.sparse_elements_offset               = -1u, \
-	.focus_depths_offset                  = -1u, \
-	.tilting_angles_offset                = -1u, \
-	.origin_offsets_offset                = -1u, \
-	.transmit_receive_orientations_offset = -1u, \
-	.input_filter_generic_weights_offset  = -1u, \
+	.transducer_transforms_offset        = -1u, \
+	.sparse_elements_offset              = -1u, \
+	.focus_depths_offset                 = -1u, \
+	.tilting_angles_offset               = -1u, \
+	.origin_offsets_offset               = -1u, \
+	.input_filter_generic_weights_offset = -1u, \
 
 function void
 beamformer_parameter_set_flat_append_dynamic_data(BeamformerParameterSetFlat *f,
                                                   BeamformerParameterSet *ps,
                                                   u32 events, u32 transducer_tile_count, u32 filter_length)
 {
-	if (f->transducer_transforms_offset != -1u)         memory_copy((u8 *)f + f->transducer_transforms_offset,         ps->transducer_transforms,         transducer_tile_count * sizeof(*ps->transducer_transforms));
-	if (f->sparse_elements_offset != -1u)               memory_copy((u8 *)f + f->sparse_elements_offset,               ps->sparse_elements,               events * sizeof(*ps->sparse_elements));
-	if (f->focus_depths_offset != -1u)                  memory_copy((u8 *)f + f->focus_depths_offset,                  ps->focus_depths,                  events * sizeof(*ps->focus_depths));
-	if (f->tilting_angles_offset != -1u)                memory_copy((u8 *)f + f->tilting_angles_offset,                ps->tilting_angles,                events * sizeof(*ps->tilting_angles));
-	if (f->origin_offsets_offset != -1u)                memory_copy((u8 *)f + f->origin_offsets_offset,                ps->origin_offsets,                events * sizeof(*ps->origin_offsets));
-	if (f->transmit_receive_orientations_offset != -1u) memory_copy((u8 *)f + f->transmit_receive_orientations_offset, ps->transmit_receive_orientations, events * sizeof(*ps->transmit_receive_orientations));
-	if (f->input_filter_generic_weights_offset != -1u)  memory_copy((u8 *)f + f->input_filter_generic_weights_offset,  ps->input_filter_generic_weights,  filter_length * sizeof(*ps->input_filter_generic_weights));
+	if (f->transducer_transforms_offset != -1u)        memory_copy((u8 *)f + f->transducer_transforms_offset,        ps->transducer_transforms,        transducer_tile_count * sizeof(*ps->transducer_transforms));
+	if (f->sparse_elements_offset != -1u)              memory_copy((u8 *)f + f->sparse_elements_offset,              ps->sparse_elements,              events * sizeof(*ps->sparse_elements));
+	if (f->focus_depths_offset != -1u)                 memory_copy((u8 *)f + f->focus_depths_offset,                 ps->focus_depths,                 events * sizeof(*ps->focus_depths));
+	if (f->tilting_angles_offset != -1u)               memory_copy((u8 *)f + f->tilting_angles_offset,               ps->tilting_angles,               events * sizeof(*ps->tilting_angles));
+	if (f->origin_offsets_offset != -1u)               memory_copy((u8 *)f + f->origin_offsets_offset,               ps->origin_offsets,               events * sizeof(*ps->origin_offsets));
+	if (f->input_filter_generic_weights_offset != -1u) memory_copy((u8 *)f + f->input_filter_generic_weights_offset, ps->input_filter_generic_weights, filter_length * sizeof(*ps->input_filter_generic_weights));
 }
 
 function void
 beamformer_dynamic_compute_parameter_set_assign_pointers(BeamformerDynamicComputeParameters *dp,
                                                          BeamformerParameterSetFlat *f, u8 *base)
 {
-	if (f->transducer_transforms_offset != -1u)         dp->transducer_transforms         = (void *)(base + f->transducer_transforms_offset);
-	if (f->sparse_elements_offset != -1u)               dp->sparse_elements               = (void *)(base + f->sparse_elements_offset);
-	if (f->focus_depths_offset != -1u)                  dp->focus_depths                  = (void *)(base + f->focus_depths_offset);
-	if (f->tilting_angles_offset != -1u)                dp->tilting_angles                = (void *)(base + f->tilting_angles_offset);
-	if (f->origin_offsets_offset != -1u)                dp->origin_offsets                = (void *)(base + f->origin_offsets_offset);
-	if (f->transmit_receive_orientations_offset != -1u) dp->transmit_receive_orientations = (void *)(base + f->transmit_receive_orientations_offset);
-	if (f->input_filter_generic_weights_offset != -1u)  dp->input_filter_generic_weights  = (void *)(base + f->input_filter_generic_weights_offset);
+	if (f->transducer_transforms_offset != -1u)        dp->transducer_transforms        = (void *)(base + f->transducer_transforms_offset);
+	if (f->sparse_elements_offset != -1u)              dp->sparse_elements              = (void *)(base + f->sparse_elements_offset);
+	if (f->focus_depths_offset != -1u)                 dp->focus_depths                 = (void *)(base + f->focus_depths_offset);
+	if (f->tilting_angles_offset != -1u)               dp->tilting_angles               = (void *)(base + f->tilting_angles_offset);
+	if (f->origin_offsets_offset != -1u)               dp->origin_offsets               = (void *)(base + f->origin_offsets_offset);
+	if (f->input_filter_generic_weights_offset != -1u) dp->input_filter_generic_weights = (void *)(base + f->input_filter_generic_weights_offset);
 }
 
 read_only u8 beamformer_data_kind_element_size[] = {

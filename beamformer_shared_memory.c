@@ -20,6 +20,7 @@ typedef struct {
 	u32 page_count;
 
 	b32 release_requested;
+	b32 multi_orientation;
 
 	BeamformerDataDescriptor data_description;
 
@@ -28,6 +29,18 @@ typedef struct {
 	// reader gets a non-zero handle they are responsible for releasing it.
 	BeamformerSharedMemoryAllocationHandle transient_handle;
 } BeamformerParameterRegister;
+
+typedef struct {
+	static_assert(BeamformerMaxAcquisitionCount <= U16_MAX, "");
+	u16 *channel_mapping;
+
+	// TODO(rnp): this is only needed to reorder the floating point parameters.
+	// it is a little wasteful to hold onto after they have been interned
+	u16 *event_mapping;
+
+	u64 *row_column_bitset;
+	u64  size;
+} BeamformerParameterRegisterData;
 
 typedef enum {
 	BeamformerSharedMemoryHandleKind_Nil,
