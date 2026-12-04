@@ -19,8 +19,10 @@
 
 #if COMPILER_CLANG || COMPILER_GCC
   #define force_inline inline __attribute__((always_inline))
+  #define no_inline    __attribute__((noinline))
 #elif COMPILER_MSVC
   #define force_inline __forceinline
+  #define no_inline    __declspec(noinline)
 #endif
 
 // NOTE(rnp): const is all that is needed for C and is compatible

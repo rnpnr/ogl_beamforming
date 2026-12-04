@@ -278,6 +278,15 @@
 @Library @Struct ParameterSet
 @MATLAB  @Struct ParameterSet
 
+@Struct ParameterSetFlat
+{
+	@Expand(ComputeParameters)             [`$(name)` `$(type)` `$(elements)`]
+	@Expand(DynamicComputeParametersTable) [`$(name)_offset` U32 1]
+
+	// NOTE(rnp): extra library generated info
+	[row_receive_count U32]
+}
+
 @Emit
 {
 	`#define beamformer_parameter_set_dynamic_field_init_literal \`
@@ -297,12 +306,6 @@
 	`{`
 	@Expand(DynamicComputeParametersTable) `	if (f->$(name)_offset != -1u)$(|)dp->$(name)$(|)= (void *)(base + f->$(name)_offset);`
 	`}`
-}
-
-@Struct ParameterSetFlat
-{
-	@Expand(ComputeParameters)             [`$(name)` `$(type)` `$(elements)`]
-	@Expand(DynamicComputeParametersTable) [`$(name)_offset` U32 1]
 }
 
 @Struct PushParameters
@@ -550,7 +553,9 @@
 			[ChannelByteStride           U32]
 			[SampleCount                 S32]
 			[AcquisitionKind             U32]
-			[AcquisitionCount            U16]
+			[InterpolationMode           U16]
+			[RowReceiveCount             U16]
+			[ColumnReceiveCount          U16]
 			[ChunkChannelCount           U16]
 
 			// TODO(rnp): do we really need all of these?
@@ -559,9 +564,7 @@
 			[RowTileCount                U16]
 			[ColumnTileCount             U16]
 
-			[InterpolationMode           U16]
-
-			[ReadiGroupCount             U16]
+			[ReadiGroupCount             U32]
 
 			[SamplingFrequency           F32]
 			[SamplesPerWave              F32]

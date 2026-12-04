@@ -339,6 +339,7 @@ beamformer_compute_plan_intern_parameter_set(BeamformerComputePlan *cp, Beamform
 	memory_copy(&cp->compute_parameters, fs, sizeof(cp->compute_parameters));
 
 	cp->compute_parameters.output_points.xyz = das_valid_points(fs->output_points.xyz);
+	cp->row_receive_count = fs->row_receive_count;
 
 	arena_pop_to(cp->arena, cp->arena_pop_point);
 	zero_struct(dp);
@@ -942,12 +943,16 @@ beamformer_compute_plan_commit(BeamformerComputePlan *cp, Arena *scratch)
 				db->FNumber               = params->f_number;
 				db->AcquisitionKind       = params->acquisition_kind;
 				db->SampleCount           = node->rf_dimensions.E[BeamformerRFDimension_Samples];
-				db->AcquisitionCount      = node->rf_dimensions.E[BeamformerRFDimension_Events];
 				db->ChunkChannelCount     = node->rf_dimensions.E[BeamformerRFDimension_Channels];
 				db->ChannelByteStride     = input_stride.E[BeamformerRFDimension_Channels]
 				                            * beamformer_data_kind_byte_size[node->input_data_kind];
 				db->AcquisitionByteStride = input_stride.E[BeamformerRFDimension_Events]
 				                            * beamformer_data_kind_byte_size[node->input_data_kind];
+
+				// NOTE(rnp): the split between these is only relevant when the acquisition kind
+				// may use multi orienetation, otherwise they are just summed.
+				db->RowReceiveCount       = cp->row_receive_count;
+				db->ColumnReceiveCount    = node->rf_dimensions.E[BeamformerRFDimension_Events] - cp->row_receive_count;
 
 				db->InterpolationMode     = params->interpolation_mode;
 				db->ReadiGroupCount       = params->readi_group_count;
@@ -981,31 +986,31 @@ beamformer_compute_plan_commit(BeamformerComputePlan *cp, Arena *scratch)
 				                                             .name = str8("transducer_transforms"));
 
 				if (cp->dynamic_parameters.focus_depths) {
-					db->FocusDepths = gpu_resource_push(resource_builder, f32, db->AcquisitionCount,
+					db->FocusDepths = gpu_resource_push(resource_builder, f32, acquisition_count,
 					                                    .data = cp->dynamic_parameters.focus_depths,
 					                                    .name = str8("focus_depths"));
 				}
 
 				if (cp->dynamic_parameters.origin_offsets) {
-					db->OriginOffsets = gpu_resource_push(resource_builder, f32, db->AcquisitionCount,
+					db->OriginOffsets = gpu_resource_push(resource_builder, f32, acquisition_count,
 					                                      .data = cp->dynamic_parameters.origin_offsets,
 					                                      .name = str8("origin_offsets"));
 				}
 
 				if (cp->dynamic_parameters.tilting_angles) {
-					db->TiltingAngles = gpu_resource_push(resource_builder, f32, db->AcquisitionCount,
+					db->TiltingAngles = gpu_resource_push(resource_builder, f32, acquisition_count,
 					                                      .data = cp->dynamic_parameters.tilting_angles,
 					                                      .name = str8("tilting_angles"));
 				}
 
 				if (cp->dynamic_parameters.transmit_receive_orientations) {
-					db->TransmitReceiveOrientations = gpu_resource_push(resource_builder, u8, db->AcquisitionCount,
+					db->TransmitReceiveOrientations = gpu_resource_push(resource_builder, u8, acquisition_count,
 					                                                    .data = cp->dynamic_parameters.transmit_receive_orientations,
 					                                                    .name = str8("transmit_receive_orientations"));
 				}
 
 				if (sparse) {
-					db->SparseElements = gpu_resource_push(resource_builder, i16, db->AcquisitionCount,
+					db->SparseElements = gpu_resource_push(resource_builder, i16, acquisition_count,
 					                                       .data = cp->dynamic_parameters.sparse_elements,
 					                                       .name = str8("sparse_elements"));
 				}
@@ -1271,6 +1276,13 @@ beamformer_reload_render_pipeline(VulkanHandle *pipeline, BeamformerShaderKind s
 	beamformer_reload_pipeline(pipeline, infos, countof(infos), scratch);
 }
 
+function u8
+beamformer_pack_tx_rx_orientation(BeamformerRCAOrientation tx, BeamformerRCAOrientation rx)
+{
+	u8 result = (((u8)tx << 4) & 0xF0u) | (rx & 0x0Fu);
+	return result;
+}
+
 function void
 do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame *frame,
                   u64 input_pointer, u64 output_pointer, u32 shader_slot, u32 channel_offset)
@@ -1327,6 +1339,14 @@ do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame
 			.readi_group       = frame->readi_group,
 		};
 		memory_copy(pc.voxel_transform.E, frame->voxel_transform.E, sizeof(pc.voxel_transform));
+
+		u64 flags = beamformer_acquisition_kind_flags[frame->acquisition_kind];
+		if (flags & BeamformerAcquisitionKindFlags_MultiSteering) {
+			u32 row_channels = cp->compute_parameters.transducer_channel_count[BeamformerRCAOrientation_Rows - 1];
+			b32 rx_rows      = channel_offset < row_channels;
+			pc.tx_rx_orientation = beamformer_pack_tx_rx_orientation(0, rx_rows ? BeamformerRCAOrientation_Rows : BeamformerRCAOrientation_Columns);
+			if (!rx_rows) pc.channel_offset -= row_channels;
+		}
 
 		gpu_command_push_constants(cmd, 0, sizeof(pc), &pc);
 		gpu_command_dispatch_compute(cmd, dispatch);

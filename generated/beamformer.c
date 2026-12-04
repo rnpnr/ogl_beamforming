@@ -230,14 +230,15 @@ typedef struct {
 	u32 ChannelByteStride;
 	i32 SampleCount;
 	u32 AcquisitionKind;
-	u16 AcquisitionCount;
+	u16 InterpolationMode;
+	u16 RowReceiveCount;
+	u16 ColumnReceiveCount;
 	u16 ChunkChannelCount;
 	u16 RowChannelCount;
 	u16 ColumnChannelCount;
 	u16 RowTileCount;
 	u16 ColumnTileCount;
-	u16 InterpolationMode;
-	u16 ReadiGroupCount;
+	u32 ReadiGroupCount;
 	f32 SamplingFrequency;
 	f32 SamplesPerWave;
 	f32 SpeedOfSound;
@@ -476,6 +477,7 @@ typedef struct {
 	u32                           origin_offsets_offset;
 	u32                           transmit_receive_orientations_offset;
 	u32                           input_filter_generic_weights_offset;
+	u32                           row_receive_count;
 } BeamformerParameterSetFlat;
 
 typedef struct {
@@ -604,14 +606,15 @@ read_only MetaStructMember *meta_struct_members_by_id[] = {
 		{19, 58, 1, 0},
 		{19, 60, 1, 0},
 		{19, 62, 1, 0},
-		{8,  64, 1, 0},
+		{18, 64, 1, 0},
 		{8,  68, 1, 0},
 		{8,  72, 1, 0},
 		{8,  76, 1, 0},
 		{8,  80, 1, 0},
-		{18, 84, 1, 0},
+		{8,  84, 1, 0},
 		{18, 88, 1, 0},
 		{18, 92, 1, 0},
+		{18, 96, 1, 0},
 	},
 	(MetaStructMember []){
 		{18, 0, 1, 0},
@@ -672,13 +675,14 @@ read_only str8 *meta_struct_member_names_by_id[] = {
 		str8_comp("ChannelByteStride"),
 		str8_comp("SampleCount"),
 		str8_comp("AcquisitionKind"),
-		str8_comp("AcquisitionCount"),
+		str8_comp("InterpolationMode"),
+		str8_comp("RowReceiveCount"),
+		str8_comp("ColumnReceiveCount"),
 		str8_comp("ChunkChannelCount"),
 		str8_comp("RowChannelCount"),
 		str8_comp("ColumnChannelCount"),
 		str8_comp("RowTileCount"),
 		str8_comp("ColumnTileCount"),
-		str8_comp("InterpolationMode"),
 		str8_comp("ReadiGroupCount"),
 		str8_comp("SamplingFrequency"),
 		str8_comp("SamplesPerWave"),
@@ -708,11 +712,11 @@ read_only str8 *meta_struct_member_names_by_id[] = {
 };
 
 read_only MetaStructInfo meta_struct_info_by_id[] = {
-	{str8_comp("DecodeBakeParameters"),             11, 44, 0},
-	{str8_comp("FilterBakeParameters"),             12, 48, 0},
-	{str8_comp("DASBakeParameters"),                28, 96, 0},
-	{str8_comp("CoherencyWeightingBakeParameters"), 3,  12, 0},
-	{str8_comp("ReshapeBakeParameters"),            9,  36, 0},
+	{str8_comp("DecodeBakeParameters"),             11, 44,  0},
+	{str8_comp("FilterBakeParameters"),             12, 48,  0},
+	{str8_comp("DASBakeParameters"),                29, 100, 0},
+	{str8_comp("CoherencyWeightingBakeParameters"), 3,  12,  0},
+	{str8_comp("ReshapeBakeParameters"),            9,  36,  0},
 };
 
 read_only str8 beamformer_shader_names[] = {

@@ -347,6 +347,8 @@ typedef struct {
 	// planned pipeline out
 	BeamformerDynamicComputeParameters dynamic_parameters;
 
+	u32 row_receive_count;
+
 	BeamformerShaderDescriptor shader_descriptors[BeamformerMaxComputeShaderStages];
 	u128 shader_hashes[BeamformerMaxComputeShaderStages];
 } BeamformerComputePlan;

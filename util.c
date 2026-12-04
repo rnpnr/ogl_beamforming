@@ -1210,3 +1210,12 @@ bitset_clear(u64 *bitset, u64 bin_count, u64 bit)
 	b32 result = (last_value & (1ull << local_bit)) != 0;
 	return result;
 }
+
+function force_inline b32
+bitset_bit(const u64 *bitset, u64 bin_count, u64 bit)
+{
+	u64 bin       = bit / 64ull;
+	u64 local_bit = bit % 64ull;
+	b32 result    = (bitset[bin] & (1ull << local_bit)) != 0;
+	return result;
+}

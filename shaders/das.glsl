@@ -67,7 +67,7 @@ vec2 rotate_iq(const vec2 iq, const float time)
   #define rotate_iq(a, b) (a)
 #endif
 
-u16 receive_channel_count(const u8 tx_rx_orientation)
+u16 receive_channel_count(const u16 tx_rx_orientation)
 {
 	u16 result = ColumnChannelCount;
 	if (RX_ORIENTATION(tx_rx_orientation) == RCAOrientation_Rows)
@@ -77,7 +77,7 @@ u16 receive_channel_count(const u8 tx_rx_orientation)
 
 // NOTE(rnp): while the input RF buffer is padded such that we could continue reading
 // DAS is very expensive so we want to avoid any extra work possible.
-u32 batch_channel_count(const u8 tx_rx_orientation)
+u32 batch_channel_count(const u16 tx_rx_orientation)
 {
 	// TODO(rnp): should we have one DAS shader per direction?
 	const bool safe   = (RowChannelCount % ChunkChannelCount) == 0 && (ColumnChannelCount % ChunkChannelCount) == 0;
@@ -247,7 +247,7 @@ const bool acquisition_is_hero = AcquisitionKind == AcquisitionKind_HERCULES ||
                                  AcquisitionKind == AcquisitionKind_UHERCULES ||
                                  AcquisitionKind == AcquisitionKind_HERO_PA;
 
-f32 rca_transmit_distance(const vec3 world_point, const u32 acquisition, const u8 transmit_receive_orientation)
+f32 rca_transmit_distance(const vec3 world_point, const u32 acquisition, const u16 transmit_receive_orientation)
 {
 	f32 result = 0;
 	if (TX_ORIENTATION(transmit_receive_orientation) != RCAOrientation_None) {
@@ -273,7 +273,7 @@ f32 rca_transmit_distance(const vec3 world_point, const u32 acquisition, const u
 	return result;
 }
 
-u16 receive_tile_count(const u8 tx_rx_orientation)
+u16 receive_tile_count(const u16 tx_rx_orientation)
 {
 	u16 result = ColumnTileCount;
 	if (RX_ORIENTATION(tx_rx_orientation) == RCAOrientation_Rows)
@@ -281,7 +281,7 @@ u16 receive_tile_count(const u8 tx_rx_orientation)
 	return result;
 }
 
-u16 receive_channels_per_tile(const u8 tx_rx_orientation)
+u16 receive_channels_per_tile(const u16 tx_rx_orientation)
 {
 	u16 result = ColumnChannelCount / ColumnTileCount;
 	if (RX_ORIENTATION(tx_rx_orientation) == RCAOrientation_Rows)
@@ -289,7 +289,7 @@ u16 receive_channels_per_tile(const u8 tx_rx_orientation)
 	return result;
 }
 
-u16 transmit_channels_per_tile(const u8 tx_rx_orientation)
+u16 transmit_channels_per_tile(const u16 tx_rx_orientation)
 {
 	u16 result = ColumnChannelCount / ColumnTileCount;
 	if (TX_ORIENTATION(tx_rx_orientation) == RCAOrientation_Rows)
@@ -297,7 +297,7 @@ u16 transmit_channels_per_tile(const u8 tx_rx_orientation)
 	return result;
 }
 
-mat4 transducer_transform(const u16 acquisition, const u8 tx_rx_orientation)
+mat4 transducer_transform(const u16 acquisition, const u16 tx_rx_orientation)
 {
 	const u32 receive_index  = pc.channel_offset / receive_channels_per_tile(tx_rx_orientation);
 	const u32 transmit_index = acquisition       / transmit_channels_per_tile(tx_rx_orientation);
@@ -306,22 +306,35 @@ mat4 transducer_transform(const u16 acquisition, const u8 tx_rx_orientation)
 	return result;
 }
 
+u16 acquisitions_for_orientation(const u16 tx_rx_orientation)
+{
+	u16 result = ColumnReceiveCount;
+	if (RX_ORIENTATION(tx_rx_orientation) == RCAOrientation_Rows)
+		result = RowReceiveCount;
+	return result;
+}
+
 RESULT_TYPE RCA(const vec3 world_point)
 {
 	RESULT_TYPE result = RESULT_TYPE(0);
 
-	for (u16 acquisition = 0us; acquisition < AcquisitionCount; acquisition++) {
-		const u8   tx_rx_orientation = U8(HeapBase + TransmitReceiveOrientations).x[acquisition];
-		const mat4 xdc_transform     = transducer_transform(acquisition, tx_rx_orientation);
-		const bool rx_rows           = RX_ORIENTATION(tx_rx_orientation) == RCAOrientation_Rows;
+	const mat4 xdc_transform     = transducer_transform(0us, pc.tx_rx_orientation);
+	const bool rx_rows           = RX_ORIENTATION(pc.tx_rx_orientation) == RCAOrientation_Rows;
+	const u16  acquisition_count = acquisitions_for_orientation(pc.tx_rx_orientation);
+	const u32  channel_count     = batch_channel_count(pc.tx_rx_orientation);
+	const vec2 xdc_world_point   = rca_plane_projection((xdc_transform * vec4(world_point, 1)).xyz, rx_rows);
 
-		vec2  xdc_world_point = rca_plane_projection((xdc_transform * vec4(world_point, 1)).xyz, rx_rows);
-		f32   transmit_index  = sample_index(rca_transmit_distance(world_point, acquisition, tx_rx_orientation));
+	for (u16 acquisition = 0us; acquisition < acquisition_count; acquisition++) {
+		u16 event_index = acquisition;
+		if (!rx_rows) event_index += RowReceiveCount;
 
-		u64 rf_pointer = rf_data_pointer(0u, acquisition);
+		const u16 tx_rx_orientation = u16(U8(HeapBase + TransmitReceiveOrientations).x[event_index]);
 
-		for (f32 chunk_channel = 0.f; chunk_channel < f32(batch_channel_count(tx_rx_orientation)); chunk_channel += 1.f) {
-			f32  rx_channel     = f32(pc.channel_offset) + chunk_channel;
+		f32 transmit_index = sample_index(rca_transmit_distance(world_point, event_index, tx_rx_orientation));
+		u64 rf_pointer     = rf_data_pointer(0u, acquisition);
+
+		for (u32 chunk_channel = 0u; chunk_channel < channel_count; chunk_channel++) {
+			f32  rx_channel     = f32(pc.channel_offset + chunk_channel);
 			vec3 rx_center      = vec3(rx_channel * pc.xdc_element_pitch, 0);
 			vec2 receive_vector = xdc_world_point - rca_plane_projection(rx_center, rx_rows);
 			f32  a_arg          = abs(FNumber * receive_vector.x / abs(xdc_world_point.y));
@@ -337,14 +350,16 @@ RESULT_TYPE RCA(const vec3 world_point)
 	return result;
 }
 
+const u32 AcquisitionCount = RowReceiveCount + ColumnReceiveCount;
+
 RESULT_TYPE HERCULES(const vec3 world_point)
 {
 	// TODO(rnp): this whole thing needs have an outer loop over transmit tiles
-	const mat4 xdc_transform   = transducer_transform(0us, u8(pc.tx_rx_orientation));
+	const mat4 xdc_transform   = transducer_transform(0us, pc.tx_rx_orientation);
 	const bool rx_cols         = RX_ORIENTATION(pc.tx_rx_orientation) == RCAOrientation_Columns;
 	const vec3 xdc_world_point = (xdc_transform * vec4(world_point, 1)).xyz;
 
-	const f32 transmit_index   = sample_index(rca_transmit_distance(world_point, 0u, u8(pc.tx_rx_orientation)));
+	const f32 transmit_index   = sample_index(rca_transmit_distance(world_point, 0u, pc.tx_rx_orientation));
 	const f32 z_delta_squared  = xdc_world_point.z * xdc_world_point.z;
 	const f32 f_number_over_z  = abs(FNumber / xdc_world_point.z);
 	const f32 apodization_test = 0.25f / (f_number_over_z * f_number_over_z);
@@ -355,7 +370,7 @@ RESULT_TYPE HERCULES(const vec3 world_point)
 	const f32 tx_pitch         = pc.xdc_element_pitch[s32(rx_cols)];
 
 	RESULT_TYPE result = RESULT_TYPE(0);
-	for (f32 chunk_channel = 0.f; chunk_channel < f32(batch_channel_count(u8(pc.tx_rx_orientation))); chunk_channel += 1.f) {
+	for (f32 chunk_channel = 0.f; chunk_channel < f32(batch_channel_count(pc.tx_rx_orientation)); chunk_channel += 1.f) {
 		f32 rx_channel  = f32(pc.channel_offset) + chunk_channel;
 
 		f32 element_receive_delta_squared = rx_world_point - rx_channel * rx_pitch;
@@ -390,7 +405,7 @@ RESULT_TYPE FORCES(const vec3 world_point)
 {
 	RESULT_TYPE result = RESULT_TYPE(0);
 
-	const mat4 xdc_transform = transducer_transform(0us, u8(pc.tx_rx_orientation));
+	const mat4 xdc_transform = transducer_transform(0us, pc.tx_rx_orientation);
 	const u32  rx_axis       = u32(RX_ORIENTATION(pc.tx_rx_orientation) == RCAOrientation_Rows);
 	const f32  element_pitch = pc.xdc_element_pitch[rx_axis];
 
@@ -414,7 +429,7 @@ RESULT_TYPE FORCES(const vec3 world_point)
 			transmit_indices[transmit] = sample_index(sqrt(transmit_oopz_squared + transmit_delta * transmit_delta));
 		}
 
-		for (u32 channel = 0; channel < batch_channel_count(u8(pc.tx_rx_orientation)); channel += 1u) {
+		for (u32 channel = 0; channel < batch_channel_count(pc.tx_rx_orientation); channel += 1u) {
 			f32 rx_channel    = f32(pc.channel_offset + channel);
 			f32 receive_delta = lateral_coord - rx_channel * element_pitch;
 			f32 a_arg         = abs(FNumber * receive_delta / axial_coord);
@@ -440,7 +455,7 @@ RESULT_TYPE READI_FORCES(const vec3 world_point)
 {
 	RESULT_TYPE result = RESULT_TYPE(0);
 
-	const mat4 xdc_transform = transducer_transform(0us, u8(pc.tx_rx_orientation));
+	const mat4 xdc_transform = transducer_transform(0us, pc.tx_rx_orientation);
 	const u32  rx_axis       = u32(RX_ORIENTATION(pc.tx_rx_orientation) == RCAOrientation_Rows);
 	const f32  element_pitch = pc.xdc_element_pitch[rx_axis];
 
@@ -454,7 +469,7 @@ RESULT_TYPE READI_FORCES(const vec3 world_point)
 	// NOTE(tkh): The row we use matches the acquisition group, the column is the element group we are beamforming.
 	s32 hadamard_offset = s32(pc.readi_group) * s32(ReadiGroupCount);
 
-	for (f32 chunk_channel = 0; chunk_channel < f32(batch_channel_count(u8(pc.tx_rx_orientation))); chunk_channel += 1.f) {
+	for (f32 chunk_channel = 0; chunk_channel < f32(batch_channel_count(pc.tx_rx_orientation)); chunk_channel += 1.f) {
 		f32 rx_channel    = f32(pc.channel_offset) + chunk_channel;
 		f32 receive_delta = lateral_coord - rx_channel * element_pitch;
 		f32 a_arg         = abs(FNumber * receive_delta / axial_coord);
