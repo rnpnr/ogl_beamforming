@@ -1143,14 +1143,14 @@ bitset_find_first_set(u64 *bitset, u64 bin_count)
 function force_inline u64
 bitset_find_next_set(u64 *bitset, u64 bin_count, u64 current)
 {
-	assert((U64_MAX / 64ul) >= bin_count);
+	assert((U64_MAX / 64ull) >= bin_count);
 
-	u64 bit_count = bin_count * 64ul;
-	u64 mask      = bit_count - 1ul;
-	u64 result    = -1ul;
+	u64 bit_count = bin_count * 64ull;
+	u64 mask      = bit_count - 1ull;
+	u64 result    = -1ull;
 	for (u64 step = 1; step <= bit_count; ++step) {
 		u64 i = (current + step) & mask;
-		if ((bitset[i / 64] >> (i % 64)) & 1ul) {
+		if ((bitset[i / 64] >> (i % 64)) & 1ull) {
 			result = i;
 			break;
 		}
@@ -1161,11 +1161,11 @@ bitset_find_next_set(u64 *bitset, u64 bin_count, u64 current)
 function force_inline u64
 bitset_find_prev_set(u64 *bitset, u64 bin_count, u64 current)
 {
-	assert((U64_MAX / 64ul) >= bin_count);
+	assert((U64_MAX / 64ull) >= bin_count);
 
-	u64 bit_count = bin_count * 64ul;
-	u64 mask      = bit_count - 1ul;
-	u64 result    = -1ul;
+	u64 bit_count = bin_count * 64ull;
+	u64 mask      = bit_count - 1ull;
+	u64 result    = -1ull;
 	for (u64 step = 1; step <= bin_count; step++) {
 		u64 i = (current + bit_count - step) & mask;
 		if ((bitset[i / 64] >> (i % 64)) & 1u) {
@@ -1190,23 +1190,23 @@ bitset_find_delta_set(u64 *bitset, u64 bin_count, u64 current, i32 delta)
 function force_inline b32
 bitset_set(u64 *bitset, u64 bin_count, u64 bit)
 {
-	u64 bin        = bit / 64ul;
-	u64 local_bit  = bit % 64ul;
+	u64 bin        = bit / 64ull;
+	u64 local_bit  = bit % 64ull;
 	u64 last_value = bitset[bin];
-	bitset[bin] = last_value | (1ul << local_bit);
+	bitset[bin] = last_value | (1ull << local_bit);
 	// NOTE(rnp): need to do a rmw so might as well return the previous value
-	b32 result = (last_value & (1ul << local_bit)) != 0;
+	b32 result = (last_value & (1ull << local_bit)) != 0;
 	return result;
 }
 
 function force_inline b32
 bitset_clear(u64 *bitset, u64 bin_count, u64 bit)
 {
-	u64 bin        = bit / 64ul;
-	u64 local_bit  = bit % 64ul;
+	u64 bin        = bit / 64ull;
+	u64 local_bit  = bit % 64ull;
 	u64 last_value = bitset[bin];
-	bitset[bin] = last_value & ~(1ul << local_bit);
+	bitset[bin] = last_value & ~(1ull << local_bit);
 	// NOTE(rnp): need to do a rmw so might as well return the previous value
-	b32 result = (last_value & (1ul << local_bit)) != 0;
+	b32 result = (last_value & (1ull << local_bit)) != 0;
 	return result;
 }
