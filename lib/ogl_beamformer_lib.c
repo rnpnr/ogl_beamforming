@@ -232,7 +232,7 @@ function u64
 beamformer_shared_memory_make_handle(BeamformerSharedMemoryHandleKind kind, u64 payload)
 {
 	static_assert(BeamformerSharedMemoryHandleKind_Count <= U16_MAX, "");
-	u64 result = ((u64)kind << 48ul) | (payload & 0x0000fffffffffffful);
+	u64 result = ((u64)kind << 48ull) | (payload & 0x0000ffffffffffffull);
 	return result;
 }
 

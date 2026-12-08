@@ -243,14 +243,14 @@ post_sync_barrier(BeamformerSharedMemory *sm, BeamformerSharedMemoryLockKind loc
 function BeamformerSharedMemoryHandleKind
 beamformer_shared_memory_handle_kind(u64 handle)
 {
-	BeamformerSharedMemoryHandleKind result = (BeamformerSharedMemoryHandleKind)(handle >> 48ul);
+	BeamformerSharedMemoryHandleKind result = (BeamformerSharedMemoryHandleKind)(handle >> 48ull);
 	return result;
 }
 
 function u64
 beamformer_shared_memory_handle_payload(u64 handle)
 {
-	u64 result = handle & 0x0000fffffffffffful;
+	u64 result = handle & 0x0000ffffffffffffull;
 	return result;
 }
 
