@@ -217,6 +217,7 @@ read_only str8 vk_optional_device_extensions[] = {VK_OPTIONAL_DEVICE_EXTENSIONS_
 
 #define VK_REQUIRED_PHYSICAL_11_FEATURES \
 	X(storageBuffer16BitAccess) \
+	X(storagePushConstant16) \
 
 #define VK_REQUIRED_PHYSICAL_12_FEATURES \
 	X(bufferDeviceAddress) \
