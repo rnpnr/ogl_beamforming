@@ -298,7 +298,6 @@ beamformer_init(BeamformerInput *input)
 	#endif
 
 	GLWorkerThreadContext *worker = &ctx->compute_worker;
-	/* TODO(rnp): we should lock this down after we have something working */
 	worker->user_context = (iptr)ctx;
 	worker->handle       = os_create_thread("[compute]", worker, compute_worker_thread_entry_point);
 
@@ -316,7 +315,7 @@ beamformer_init(BeamformerInput *input)
 	Stream *gl_error_stream = push_struct(memory, Stream);
 	*gl_error_stream        = stream_alloc(memory, 1024);
 	glDebugMessageCallback(gl_debug_logger, gl_error_stream);
-	#ifdef BEAMFORMER_DEBUG
+	#if BEAMFORMER_DEBUG
 	glEnable(GL_DEBUG_OUTPUT);
 	#endif
 
