@@ -3534,7 +3534,8 @@ meta_push_struct_body(MetaContext *ctx, MetaprogramContext *m, MetaEntity *struc
 							stream_append_str8(&sb, p.base_types[MetaKind_U8]);
 							if (p.layout_style == MetaPushStructStyle_MATLAB)
 								stream_append_str8(&sb, str8("  % +"));
-						} else if (re->kind == MetaEntityKind_Enumeration && p.layout_style == MetaPushStructStyle_MATLAB) {
+						} else if ((re->kind == MetaEntityKind_Enumeration || re-> kind == MetaEntityKind_Flags) 
+							&& p.layout_style == MetaPushStructStyle_MATLAB) {
 							// NOTE(rnp): matlab enumerations are int32 if we make this uint32
 							// MATLAB won't fuck up the type when the field is assigned
 							stream_append_str8(&sb, p.base_types[MetaKind_U32]);
@@ -4804,6 +4805,15 @@ metagen_emit_helper_library_header(MetaContext *ctx, Arena *arena)
 				MetaEntity *e = ctx->entities.data + ids[it];
 				switch (e->kind) {
 				InvalidDefaultCase;
+
+				case MetaEntityKind_Union:{}break;
+
+				case MetaEntityKind_Flags:{
+					str8 enum_name = push_str8_from_parts(m->scratch, str8(""), str8(META_NAMESPACE_UPPER),
+					                                      ctx->entity_names.data[ids[it]]);
+					metagen_push_c_enum(m, enum_name, 1, e->table.entries[0], e->table.entry_count);
+				}break;
+
 				case MetaEntityKind_Struct:{
 					meta_begin_scope(m, str8("typedef struct {"));
 					{
@@ -4818,7 +4828,6 @@ metagen_emit_helper_library_header(MetaContext *ctx, Arena *arena)
 						});
 					} meta_end_scope(m, str8("} " META_NAMESPACE_UPPER), ctx->entity_names.data[ids[it]], str8(";\n"));
 				}break;
-				case MetaEntityKind_Union:{}break;
 				}
 			}
 		}

@@ -1,13 +1,33 @@
 /* See LICENSE for license details. */
-#define BEAMFORMER_SHARED_MEMORY_VERSION (38UL)
+#define BEAMFORMER_SHARED_MEMORY_VERSION (39UL)
 
 #define BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE KB(32)
+#define BEAMFORMER_SHARED_MEMORY_PARAMETER_PAGE_SIZE KB(1)
 
 #define BEAMFORMER_RF_ALIGN 256
 
-#define BEAMFORMER_HANDLE(kind) struct kind##_T; typedef struct kind##_T *kind
+#define BEAMFORMER_HANDLE(kind) typedef struct {uint64_t v;} kind;
 
 BEAMFORMER_HANDLE(BeamformerSharedMemoryAllocationHandle);
+
+// IMPORTANT(rnp): parameter register access is done across processes. to keep
+// access consistent the only member that is reliable in both processes is
+// transient_handle. The only valid access is:
+//   value = atomic_swap_u64(&transient_handle.v, other_value)
+// if value is non-zero caller is responsible for releasing it.
+typedef struct {
+	u32 first_page;
+	u32 page_count;
+
+	b32 release_requested;
+
+	BeamformerDataDescriptor data_description;
+
+	// NOTE(rnp): core determines GPU parameter set needs uploading based presence of
+	// this handle. Accesses to this field must use always use atomic_swap. If the
+	// reader gets a non-zero handle they are responsible for releasing it.
+	BeamformerSharedMemoryAllocationHandle transient_handle;
+} BeamformerParameterRegister;
 
 typedef enum {
 	BeamformerSharedMemoryHandleKind_Nil,
@@ -16,31 +36,32 @@ typedef enum {
 } BeamformerSharedMemoryHandleKind;
 
 typedef struct {
-	u64 size;
-	u32 align;
-	u32 page_count;
-} BeamformerSharedMemoryAllocation;
-
-typedef struct {
 	u32 page_count;
 	u32 prev_page;
 	u32 next_page;
 } BeamformerFreePageRun;
 
+typedef struct {
+	u64 size;
+	u32 align;
+	u32 page_count;
+} BeamformerMemoryAllocation;
+
+// NOTE(rnp): to facilitate use in shared memory the base address for
+// memory managed by allocator is stored out of band.
+typedef struct {
+	u32 first_free_page;
+	u32 page_count;
+	u64 offset;
+	u64 lock;
+} BeamformerPageAllocatorContext;
+
 typedef enum {
+	BeamformerWorkKind_ClearRegister,
 	BeamformerWorkKind_Compute,
 	BeamformerWorkKind_WaitThenCompute,
-	BeamformerWorkKind_CreateFilter,
 	BeamformerWorkKind_ExportBuffer,
 } BeamformerWorkKind;
-
-typedef struct {
-	BeamformerFilterParameters parameters;
-	u8 filter_slot;
-	u8 parameter_block;
-	static_assert(BeamformerFilterSlots        <= 255, "CreateFilterContext only supports 255 filter slots");
-	static_assert(BeamformerMaxParameterBlocks <= 255, "CreateFilterContext only supports 255 parameter blocks");
-} BeamformerCreateFilterContext;
 
 typedef enum {
 	BeamformerExportKind_BeamformedData,
@@ -63,15 +84,8 @@ typedef enum {BEAMFORMER_SHARED_MEMORY_LOCKS BeamformerSharedMemoryLockKind_Coun
 #undef X
 
 typedef struct {
-	m4  voxel_transform;
-	u64 rf_offset;
-	f32 focus_depth;
-	f32 steering_angle;
-	u16 tx_rx_orientation;
-	u16 parameter_set;
-	BeamformerViewPlaneTag view_plane;
-
-	static_assert(BeamformerMaxParameterBlocks <= U16_MAX, "");
+	BeamformerPushParameters parameters;
+	u32                      parameter_register_index;
 } BeamformerComputeWorkContext;
 
 /* NOTE: discriminated union based on type */
@@ -79,10 +93,10 @@ typedef struct {
 	BeamformerWorkKind kind;
 	BeamformerSharedMemoryLockKind lock;
 	union {
-		BeamformerComputeWorkContext  compute_context;
-		BeamformerCreateFilterContext create_filter_context;
-		BeamformerExportContext       export_context;
-		BeamformerShaderKind          reload_shader;
+		u32                          clear_register_index;
+		BeamformerComputeWorkContext compute_context;
+		BeamformerExportContext      export_context;
+		BeamformerShaderKind         reload_shader;
 	};
 } BeamformWork;
 
@@ -94,62 +108,6 @@ typedef struct {
 	BeamformWork work_items[1 << 6];
 } BeamformWorkQueue;
 
-#define BEAMFORMER_PARAMETER_BLOCK_REGION_LIST \
-	X(ComputePipeline,             pipeline)        \
-	X(ChannelMapping,              channel_mapping) \
-	X(FocalVectors,                focal_vectors)   \
-	X(Parameters,                  parameters)      \
-	X(SparseElements,              sparse_elements) \
-	X(TransmitReceiveOrientations, transmit_receive_orientations) \
-
-typedef enum {
-	#define X(k, ...) BeamformerParameterBlockRegion_##k,
-	BEAMFORMER_PARAMETER_BLOCK_REGION_LIST
-	#undef X
-	BeamformerParameterBlockRegion_Count
-} BeamformerParameterBlockRegions;
-
-typedef enum {
-	BeamformerParameterDirtyFlag_Parameters,
-	BeamformerParameterDirtyFlag_NotifyUI,
-	BeamformerParameterDirtyFlag_Count,
-} BeamformerParameterDirtyFlags;
-
-typedef union {
-	u8 filter_slot;
-} BeamformerShaderParameters;
-
-typedef struct {
-	BeamformerShaderKind       shaders[BeamformerMaxComputeShaderStages];
-	BeamformerShaderParameters parameters[BeamformerMaxComputeShaderStages];
-	u32                        shader_count;
-	BeamformerDataKind         data_kind;
-} BeamformerComputePipeline;
-
-typedef struct {
-	alignas(16) BeamformerParameters parameters;
-
-	/* NOTE(rnp): signals to the beamformer that a subregion of a block has been updated */
-	u32 region_update_flags;
-	static_assert(BeamformerParameterDirtyFlag_Count <= 32, "");
-
-	BeamformerComputePipeline pipeline;
-
-	alignas(16) i16 channel_mapping[BeamformerMaxChannelCount];
-	alignas(16) i16 sparse_elements[BeamformerMaxChannelCount];
-	alignas(16) u8  transmit_receive_orientations[BeamformerMaxChannelCount];
-	/* NOTE(rnp): interleaved transmit angle, focal depth pairs */
-	alignas(16) v2  focal_vectors[BeamformerMaxChannelCount];
-} BeamformerParameterBlock;
-static_assert(sizeof(BeamformerParameterBlock) % alignof(BeamformerParameterBlock) == 0,
-              "sizeof(BeamformerParametersBlock) must be a multiple of its alignment");
-
-#define X(k, field) [BeamformerParameterBlockRegion_##k] = offsetof(BeamformerParameterBlock, field),
-read_only u16 BeamformerParameterBlockRegionOffsets[BeamformerParameterBlockRegion_Count] = {
-	BEAMFORMER_PARAMETER_BLOCK_REGION_LIST
-};
-#undef X
-
 typedef struct {
 	u32 version;
 
@@ -159,14 +117,10 @@ typedef struct {
 
 	/* NOTE(rnp): not used for locking on w32 but we can use these to peek at the status of
 	 * the lock without leaving userspace. */
-	i32 locks[(u32)BeamformerSharedMemoryLockKind_Count + (u32)BeamformerMaxParameterBlocks];
+	i32 locks[BeamformerSharedMemoryLockKind_Count];
 
-	/* NOTE(rnp): total number of parameter block regions the client has requested.
-	 * used to calculate offset to scratch space and to track number of allocated
-	 * semaphores on w32. Defaults to 1 but can be changed at runtime */
-	u32 reserved_parameter_blocks;
-
-	/* TODO(rnp): this is really sucky. we need a better way to communicate this */
+	/* NOTE(rnp): this feels dirty but facilitates low latency communication to the
+	 * upload thread with using atomic swap. */
 	BeamformerSharedMemoryAllocationHandle rf_handle;
 
 	// NOTE(rnp): currently this cannot be directly user readable. its interpretation
@@ -182,12 +136,16 @@ typedef struct {
 	BeamformerLiveImagingParameters live_imaging_parameters;
 	BeamformerLiveImagingDirtyFlags live_imaging_dirty_flags;
 
-	struct {
-		u32 first_free_page;
-		u32 page_count;
-		u64 offset;
-		u64 lock;
-	} transient;
+	BeamformerPageAllocatorContext transient;
+
+	// NOTE(rnp): persistent storage is allocated in reverse to
+	// avoid extra fragmentation. When the persistent area claims
+	// pages it does so from the end of the transient area. The
+	// free page list is still navigated in the forward direction.
+	BeamformerPageAllocatorContext persistent;
+
+	u64 parameter_registers_used_masks[DivRoundUp(BeamformerParameterRegistersCount, 64)];
+	BeamformerParameterRegister parameter_registers[BeamformerParameterRegistersCount];
 
 	BeamformWorkQueue external_work_queue;
 } BeamformerSharedMemory;
@@ -272,45 +230,6 @@ beamformer_shared_memory_release_lock(BeamformerSharedMemory *sm, i32 lock)
 #endif
 }
 
-function BeamformerParameterBlock *
-beamformer_parameter_block(BeamformerSharedMemory *sm, u32 block)
-{
-	assert(sm->reserved_parameter_blocks > block);
-	BeamformerParameterBlock *result = (typeof(result))((u8 *)(sm + 1) + block * sizeof(*result));
-	return result;
-}
-
-function b32
-beamformer_parameter_block_dirty(BeamformerSharedMemory *sm, u32 block)
-{
-	b32 result = beamformer_parameter_block(sm, block)->region_update_flags != 0;
-	return result;
-}
-
-function BeamformerParameterBlock *
-beamformer_parameter_block_lock(BeamformerSharedMemory *sm, u32 block, i32 timeout_ms)
-{
-	assert(block < BeamformerMaxParameterBlocks);
-	BeamformerParameterBlock *result = 0;
-	if (beamformer_shared_memory_take_lock(sm, BeamformerSharedMemoryLockKind_Count + block, (u32)timeout_ms))
-		result = beamformer_parameter_block(sm, block);
-	return result;
-}
-
-function void
-beamformer_parameter_block_unlock(BeamformerSharedMemory *sm, u32 block)
-{
-	assert(block < BeamformerMaxParameterBlocks);
-	beamformer_shared_memory_release_lock(sm, BeamformerSharedMemoryLockKind_Count + block);
-}
-
-function void
-beamformed_shared_memory_dirty_flag(BeamformerSharedMemory *sm, u32 block, BeamformerParameterDirtyFlags flag)
-{
-	BeamformerParameterBlock *pb = beamformer_parameter_block(sm, block);
-	atomic_or_u32(&pb->region_update_flags, 1u << flag);
-}
-
 function void
 post_sync_barrier(BeamformerSharedMemory *sm, BeamformerSharedMemoryLockKind lock)
 {
@@ -321,159 +240,35 @@ post_sync_barrier(BeamformerSharedMemory *sm, BeamformerSharedMemoryLockKind loc
 	}
 }
 
-function u32
-beamformer_shared_memory_release_pages(u8 *base, u32 first_free_page, u32 page, u32 count, u32 page_size)
-{
-	u32 current = first_free_page;
-	BeamformerFreePageRun *pr = (void *)(base + page_size * current);
-	while (current < page && page > pr->next_page) {
-		current = pr->next_page;
-		pr = (void *)(base + page_size * current);
-	}
-
-	u32 result = first_free_page;
-
-	BeamformerFreePageRun *to_free = (void *)(base + page_size * page);
-	zero_struct(to_free);
-
-	if (current > page) {
-		assert(current == first_free_page);
-		assert(pr->prev_page == -1u);
-
-		result = page;
-
-		to_free->page_count = count;
-		if (page + count == current) {
-			to_free->page_count += pr->page_count;
-			to_free->next_page   = pr->next_page;
-		} else {
-			to_free->next_page = current;
-			pr->prev_page      = page;
-		}
-	} else {
-		BeamformerFreePageRun *next = (void *)(base + page_size * pr->next_page);
-		if (current + pr->page_count == page) {
-			pr->page_count += count;
-			if (current + pr->page_count == pr->next_page) {
-				pr->next_page   = next->next_page;
-				pr->page_count += next->page_count;
-				if (next->next_page != -1u) {
-					next = (void *)(base + page_size * next->next_page);
-					next->prev_page = current;
-				}
-			}
-		} else {
-			if (pr->next_page != -1u) next->prev_page = page;
-			to_free->next_page  = pr->next_page;
-			to_free->page_count = count;
-			to_free->prev_page  = current;
-		}
-	}
-	return result;
-}
-
-function void *
-beamformer_shared_memory_make_handle(BeamformerSharedMemoryHandleKind kind, u64 payload)
-{
-	static_assert(BeamformerSharedMemoryHandleKind_Count <= U16_MAX, "");
-	u64 result = ((u64)kind << 48ul) | (payload & 0x0000fffffffffffful);
-	return (void *)result;
-}
-
 function BeamformerSharedMemoryHandleKind
-beamformer_shared_memory_handle_kind(void *handle)
+beamformer_shared_memory_handle_kind(u64 handle)
 {
-	BeamformerSharedMemoryHandleKind result = (BeamformerSharedMemoryHandleKind)((u64)handle >> 48ul);
+	BeamformerSharedMemoryHandleKind result = (BeamformerSharedMemoryHandleKind)(handle >> 48ull);
 	return result;
 }
 
 function u64
-beamformer_shared_memory_handle_payload(void *handle)
+beamformer_shared_memory_handle_payload(u64 handle)
 {
-	u64 result = ((u64)handle & 0x0000fffffffffffful);
+	u64 result = handle & 0x0000ffffffffffffull;
 	return result;
 }
 
-#define beamformer_shared_memory_transient_alloc(sm, ...) beamformer_shared_memory_transient_alloc_(sm, (ArenaAllocateInfo){.align = 8, .count = 1, __VA_ARGS__})
-function BeamformerSharedMemoryAllocationHandle
-beamformer_shared_memory_transient_alloc_(BeamformerSharedMemory *sm, ArenaAllocateInfo info)
+function b32
+beamformer_parameter_register_dirty(BeamformerSharedMemory *sm, u32 register_index)
 {
-	u64 expected = 0;
-	spin_while_false(atomic_cas_u64(&sm->transient.lock, &expected, 1));
-
-	u64 needed_size = AlignUpPowerOfTwo(info.size * info.count + sizeof(BeamformerSharedMemoryAllocation), info.align);
-	u64 page_count  = DivRoundUp(needed_size, BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
-
-	u8 *base = (u8 *)sm + sm->transient.offset;
-	BeamformerFreePageRun *pr = sm->transient.first_free_page != -1u ? (void *)(base + sm->transient.first_free_page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE) : 0;
-	while (pr) {
-		if (pr->page_count >= page_count)
-			break;
-		pr = pr->next_page != -1u ? (void *)(base + pr->next_page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE) : 0;
-	}
-
-	BeamformerSharedMemoryAllocationHandle result = 0;
-	if (pr) {
-		u64 new_free_page = (u64)((u8 *)pr - base) / BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE + page_count;
-
-		BeamformerFreePageRun *next = (void *)(base + new_free_page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
-		next->page_count = pr->page_count - page_count;
-		next->prev_page  = pr->prev_page;
-		next->next_page  = pr->next_page;
-
-		if (next->prev_page != -1u) {
-			BeamformerFreePageRun *prev = (void *)(base + next->prev_page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
-			prev->next_page = new_free_page;
-		}
-
-		if (next->next_page != -1u) {
-			BeamformerFreePageRun *nn = (void *)(base + next->next_page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
-			nn->prev_page = new_free_page;
-		}
-
-		zero_struct(pr);
-
-		BeamformerSharedMemoryAllocation *ma = (void *)pr;
-		ma->size       = info.size * info.count;
-		ma->align      = info.align;
-		ma->page_count = page_count;
-
-		sm->transient.first_free_page = new_free_page;
-
-		result = beamformer_shared_memory_make_handle(BeamformerSharedMemoryHandleKind_Memory,
-		                                              new_free_page - page_count);
-	}
-	atomic_store_u64(&sm->transient.lock, 0);
-
+	BeamformerParameterRegister *set_meta = sm->parameter_registers + register_index;
+	b32 result = set_meta && set_meta->transient_handle.v != 0;
 	return result;
-}
-
-function void
-beamformer_shared_memory_allocation_release(BeamformerSharedMemory *sm, BeamformerSharedMemoryAllocationHandle handle)
-{
-	assert(beamformer_shared_memory_handle_kind(handle) == BeamformerSharedMemoryHandleKind_Memory);
-
-	u64 expected = 0;
-	spin_while_false(atomic_cas_u64(&sm->transient.lock, &expected, 1));
-	{
-		u64 page = beamformer_shared_memory_handle_payload(handle);
-		u8 *base = (u8 *)sm + sm->transient.offset;
-		BeamformerSharedMemoryAllocation *ma = (void *)(base + page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
-		u32 next_free = beamformer_shared_memory_release_pages(base, sm->transient.first_free_page,
-		                                                       page, ma->page_count,
-		                                                       BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
-		sm->transient.first_free_page = next_free;
-	}
-	atomic_store_u64(&sm->transient.lock, 0);
 }
 
 function void *
 beamformer_shared_memory_allocation_pointer(BeamformerSharedMemory *sm, BeamformerSharedMemoryAllocationHandle handle)
 {
-	assert(beamformer_shared_memory_handle_kind(handle) == BeamformerSharedMemoryHandleKind_Memory);
-	u64 page = beamformer_shared_memory_handle_payload(handle);
+	assert(beamformer_shared_memory_handle_kind(handle.v) == BeamformerSharedMemoryHandleKind_Memory);
+	u64 page = beamformer_shared_memory_handle_payload(handle.v);
 	u8 *base = (u8 *)sm + sm->transient.offset;
-	BeamformerSharedMemoryAllocation *ma = (void *)(base + page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
+	BeamformerMemoryAllocation *ma = (void *)(base + page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
 	void *result = (void *)AlignUpPowerOfTwo((u64)(ma + 1), (u64)ma->align);
 	return result;
 }
@@ -481,11 +276,110 @@ beamformer_shared_memory_allocation_pointer(BeamformerSharedMemory *sm, Beamform
 function u64
 beamformer_shared_memory_allocation_size(BeamformerSharedMemory *sm, BeamformerSharedMemoryAllocationHandle handle)
 {
-	assert(beamformer_shared_memory_handle_kind(handle) == BeamformerSharedMemoryHandleKind_Memory);
-	u64 page = beamformer_shared_memory_handle_payload(handle);
+	assert(beamformer_shared_memory_handle_kind(handle.v) == BeamformerSharedMemoryHandleKind_Memory);
+	u64 page = beamformer_shared_memory_handle_payload(handle.v);
 
 	u8 *base = (u8 *)sm + sm->transient.offset;
-	BeamformerSharedMemoryAllocation *ma = (void *)(base + page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
+	BeamformerMemoryAllocation *ma = (void *)(base + page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
 	u64 result = ma->size;
+	return result;
+}
+
+function u32
+beamformer_shared_memory_release_pages(u8 *base, u32 first_free_page, u32 page, u32 count, u32 page_size)
+{
+	BeamformerFreePageRun *to_free = (void *)(base + page_size * page);
+	zero_struct(to_free);
+	to_free->page_count = count;
+
+	u32 result = page;
+	if (first_free_page == -1u) {
+		to_free->next_page = page;
+		to_free->prev_page = page;
+	} else {
+		u32 pr_page = first_free_page;
+		BeamformerFreePageRun *pr = (void *)(base + page_size * pr_page);
+		while (pr->next_page != first_free_page && pr->next_page < page) {
+			pr_page = pr->next_page;
+			pr = (void *)(base + page_size * pr_page);
+		}
+
+		u32 next_page = pr->next_page;
+		BeamformerFreePageRun *next = (void *)(base + page_size * next_page);
+		if (pr_page + pr->page_count == page) {
+			// NOTE(rnp): merge with previous run
+			pr->page_count += count;
+			if (pr_page + pr->page_count == next_page) {
+				// NOTE(rnp): merge with next run
+				pr->page_count += next->page_count;
+				pr->next_page = next->next_page;
+				BeamformerFreePageRun *next_next = (void *)(base + page_size * next->next_page);
+				next_next->prev_page = pr_page;
+			}
+			result = first_free_page;
+		} else if (page + count == pr_page) {
+			// NOTE(rnp): merge with next run
+			to_free->page_count += pr->page_count;
+			to_free->next_page = pr->next_page;
+			to_free->prev_page = pr->prev_page;
+
+			next->prev_page = page;
+
+			// NOTE(rnp): if run was only free run then to_free becomes only run
+			if (next_page == pr_page)
+				to_free->next_page = to_free->prev_page = page;
+
+			if (next_page != first_free_page)
+				result = first_free_page;
+		} else {
+			// NOTE(rnp): insert new run
+			to_free->next_page = next_page;
+			to_free->prev_page = pr_page;
+			pr->next_page = next->prev_page = page;
+
+			if (page >= first_free_page)
+				result = first_free_page;
+		}
+	}
+	return result;
+}
+
+function void
+beamformer_shared_memory_allocation_release(BeamformerSharedMemory *sm, BeamformerSharedMemoryAllocationHandle handle)
+{
+	assert(beamformer_shared_memory_handle_kind(handle.v) == BeamformerSharedMemoryHandleKind_Memory);
+
+	for (;;) {
+		u64 expected = 0;
+		if (atomic_cas_u64(&sm->transient.lock, &expected, 1))
+			break;
+		cpu_yield();
+	}
+
+	u64 page = beamformer_shared_memory_handle_payload(handle.v);
+	u8 *base = (u8 *)sm + sm->transient.offset;
+	BeamformerMemoryAllocation *ma = (void *)(base + page * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
+	u32 next_free = beamformer_shared_memory_release_pages(base, sm->transient.first_free_page,
+	                                                       page, ma->page_count,
+	                                                       BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
+	sm->transient.first_free_page = next_free;
+
+	store_fence();
+	atomic_store_u64(&sm->transient.lock, 0);
+}
+
+function BeamformerDataDescriptor
+beamformer_data_descriptor_for_compute_parameters(BeamformerComputeParameters *cp)
+{
+	static_assert(offsetof(BeamformerComputeParameters, emission_parameters) == 0 &&
+	              offsetof(BeamformerParameterSet, emission_parameters) == 0, "go fix callers");
+
+	BeamformerDataDescriptor result = {0};
+	result.layout        = BeamformerDataLayout_ChannelEventSample;
+	result.kind          = cp->data_kind;
+	result.contrast_mode = cp->contrast_mode;
+	result.dimensions.E[BeamformerRFDimension_Channels] = cp->data_channel_count;
+	result.dimensions.E[BeamformerRFDimension_Events]   = cp->receive_event_count;
+	result.dimensions.E[BeamformerRFDimension_Samples]  = cp->sample_count;
 	return result;
 }

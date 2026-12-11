@@ -1,11 +1,10 @@
 @Constant(16)     ChunkChannelCount
-@Constant(4)      FilterSlots
-@Constant(4096)   MaxBacklogFrames
-@Constant(256)    MaxChannelCount
-@Constant(256)    MaxEmissionsCount
 @Constant(16)     MaxComputeShaderStages
-@Constant(16)     MaxParameterBlocks
+@Constant(4096)   MaxBacklogFrames
+@Constant(64)     FrameAlignment
 @Constant(3)      MaxRawDataFramesInFlight
+@Constant(65535)  MaxAcquisitionCount
+@Constant(256)    ParameterRegistersCount
 
 @Enumeration DecodeMode
 {
@@ -43,7 +42,6 @@
 	Channels
 	Events
 	Samples
-	Frames
 }
 
 @Table([name dim1 dim2 dim3])  DataLayoutTable
@@ -57,6 +55,7 @@
 @Enumeration DataLayout
 {
 	@Expand(DataLayoutTable) `$(name)`
+	RawBuffer
 	Image
 }
 
@@ -88,27 +87,39 @@
 	Arbitrary
 }
 
+@Flags ReconstructionFlags
+{
+	Demodulate
+	DAS
+	CoherencyWeighting
+}
+@Library @Flags ReconstructionFlags
+@MATLAB  @Flags ReconstructionFlags
+
 @Flags AcquisitionKindFlags
 {
 	FixedTransmits
+	MultiOrientation
+	MultiDepth
+	MultiSteering
 	Sparse
 }
 
-@Table([name pretty_name fixed_transmits sparse]) AcquisitionKindTable
+@Table([name pretty_name fixed_transmits sparse multi_orientation multi_depth multi_steering]) AcquisitionKindTable
 {
-	[FORCES         FORCES         1 0]
-	[UFORCES        UFORCES        0 1]
-	[HERCULES       HERCULES       1 0]
-	[RCA_VLS        VLS            0 0]
-	[RCA_TPW        TPW            0 0]
-	[UHERCULES      UHERCULES      0 1]
-	[RACES          RACES          1 0]
-	[EPIC_FORCES    EPIC-FORCES    1 0]
-	[EPIC_UFORCES   EPIC-UFORCES   0 1]
-	[EPIC_UHERCULES EPIC-UHERCULES 0 1]
-	[Flash          Flash          0 0]
-	[HERO_PA        HERO-PA        0 0]
-	[ULM            ULM            0 0]
+	[FORCES         FORCES         1 0 0 0 0]
+	[UFORCES        UFORCES        0 1 0 0 0]
+	[HERCULES       HERCULES       1 0 0 0 0]
+	[RCA_VLS        VLS            0 0 1 1 1]
+	[RCA_TPW        TPW            0 0 1 0 1]
+	[UHERCULES      UHERCULES      0 1 0 0 0]
+	[RACES          RACES          1 0 0 0 0]
+	[EPIC_FORCES    EPIC-FORCES    1 0 0 0 0]
+	[EPIC_UFORCES   EPIC-UFORCES   0 1 0 0 0]
+	[EPIC_UHERCULES EPIC-UHERCULES 0 1 0 0 0]
+	[Flash          Flash          0 0 1 1 1]
+	[HERO_PA        HERO-PA        0 0 0 0 0]
+	[ULM            ULM            0 0 0 0 0]
 }
 @Expand(AcquisitionKindTable) @Enumeration(`$(name)`) AcquisitionKind
 
@@ -146,6 +157,8 @@
 
 @Table([name name_lower]) FilterKindTable
 {
+	[None         none         ]
+	[Generic      generic      ]
 	[Kaiser       kaiser       ]
 	[MatchedChirp matched_chirp]
 }
@@ -153,9 +166,9 @@
 
 @Struct KaiserFilterParameters
 {
+	[length           U32]
 	[cutoff_frequency F32]
 	[beta             F32]
-	[length           U32]
 }
 @Library @Struct KaiserFilterParameters
 
@@ -167,10 +180,17 @@
 }
 @Library @Struct MatchedChirpFilterParameters
 
+@Struct GenericFilterParameters
+{
+	[length U32]
+}
+@Library @Struct GenericFilterParameters
+
 @Table([type c_member m_member]) FilterParametersTable
 {
 	[KaiserFilterParameters       kaiser        Kaiser      ]
 	[MatchedChirpFilterParameters matched_chirp MatchedChirp]
+	[GenericFilterParameters      generic       Generic     ]
 }
 @Expand(FilterParametersTable) @Union([`$(c_member)` `$(type)`]) FilterParametersUnion
 @Expand(FilterParametersTable) @Union([`$(m_member)` `$(type)`]) FilterParametersUnionMATLAB
@@ -187,51 +207,154 @@
 @Library        @Struct FilterParameters
 @MATLAB(Filter) @Struct FilterParameters
 
-@Struct Parameters
+@Struct DataDescriptor
 {
-	[das_voxel_transform          M4                ]
-	[xdc_transform                M4                ]
-	[xdc_element_pitch            V2                ]
-	[raw_data_dimensions          UV2               ]
-	[focal_vector                 V2                ]
-	[transmit_receive_orientation U32               ]
-	[sample_count                 U32               ]
-	[channel_count                U32               ]
-	[acquisition_count            U32               ]
-	[acquisition_kind             AcquisitionKind   ]
-	[decode_mode                  DecodeMode        ]
-	[sampling_mode                SamplingMode      ]
-	[time_offset                  F32               ]
-	[single_focus                 B32               ]
-	[single_orientation           B32               ]
-	[output_points                SV4               ]
-	[sampling_frequency           F32               ]
-	[demodulation_frequency       F32               ]
-	[speed_of_sound               F32               ]
-	[f_number                     F32               ]
-	[interpolation_mode           InterpolationMode ]
-	[coherency_weighting          B32               ]
-	[decimation_rate              U32               ]
-	[contrast_mode                ContrastMode      ]
-	[emission_parameters          EmissionParameters]
-	[readi_group_count            U32               ]
-	[readi_group                  U32               ]
+	[layout        DataLayout  ]
+	[kind          DataKind    ]
+	[contrast_mode ContrastMode]
+	[dimensions    UV4         ]
 }
-@Library @Struct Parameters
-@MATLAB  @Struct Parameters
+@Library @Struct DataDescriptor
+@MATLAB  @Struct DataDescriptor
+
+@Table([name type elements counted_by]) DynamicComputeParametersTable
+{
+	[transducer_transforms         M4  0 transducer_tile_count]
+	[sparse_elements               U16 0 events               ]
+	[focus_depths                  F32 0 events               ]
+	[tilting_angles                F32 0 events               ]
+	[origin_offsets                F32 0 events               ]
+	[transmit_receive_orientations U8  0 events               ]
+	[input_filter_generic_weights  F32 0 filter_length        ]
+}
+
+@Table([name type elements]) DynamicLibraryParametersTable
+{
+	@Expand(DynamicComputeParametersTable) [`$(name)` `$(type)` `$(elements)`]
+	[channel_mapping U16 0]
+}
+
+@Struct ComputeParameters
+{
+	[emission_parameters      EmissionParameters   ]
+	[input_filter             FilterParameters     ]
+
+	[output_points            SV4                  ]
+
+	[transducer_channel_count U16                 2]
+	[transducer_tile_count    U16                 2]
+	[transducer_element_pitch V2                   ]
+
+	[data_kind                DataKind             ]
+	[contrast_mode            ContrastMode         ]
+	[data_channel_count       U32                  ]
+	[receive_event_count      U32                  ]
+	[sample_count             U32                  ]
+
+	[reconstruction_flags     ReconstructionFlags  ]
+	[acquisition_kind         AcquisitionKind      ]
+	[decode_mode              DecodeMode           ]
+	[sampling_mode            SamplingMode         ]
+	[sampling_frequency       F32                  ]
+	[demodulation_frequency   F32                  ]
+	[decimation_rate          U32                  ]
+	[speed_of_sound           F32                  ]
+	[time_offset              F32                  ]
+	[f_number                 F32                  ]
+	[interpolation_mode       InterpolationMode    ]
+	[readi_group_count        U32                  ]
+}
+
+@Struct DynamicComputeParameters
+{
+	@Expand(DynamicComputeParametersTable) [`$(name)` `$(type)` `$(elements)`]
+}
+
+@Struct ParameterSet
+{
+	@Expand(ComputeParameters) [`$(name)` `$(type)` `$(elements)`]
+	@Expand(DynamicLibraryParametersTable) [`$(name)` `$(type)` 0]
+}
+@Library @Struct ParameterSet
+@MATLAB  @Struct ParameterSet
+
+@Emit
+{
+	`#define beamformer_parameter_set_dynamic_field_init_literal \`
+	@Expand(DynamicComputeParametersTable) `	.$(name)_offset$(|)= -1u, \`
+	``
+	`function void`
+	`beamformer_parameter_set_flat_append_dynamic_data(BeamformerParameterSetFlat *f,`
+	`                                                  BeamformerParameterSet *ps,`
+	`                                                  u32 events, u32 transducer_tile_count, u32 filter_length)`
+	`{`
+	@Expand(DynamicComputeParametersTable) `	if (f->$(name)_offset != -1u)$(|)memory_copy((u8 *)f + f->$(name)_offset,$(|)ps->$(name),$(|)$(counted_by) * sizeof(*ps->$(name)));`
+	`}`
+	``
+	`function void`
+	`beamformer_dynamic_compute_parameter_set_assign_pointers(BeamformerDynamicComputeParameters *dp,`
+	`                                                         BeamformerParameterSetFlat *f, u8 *base)`
+	`{`
+	@Expand(DynamicComputeParametersTable) `	if (f->$(name)_offset != -1u)$(|)dp->$(name)$(|)= (void *)(base + f->$(name)_offset);`
+	`}`
+}
+
+@Struct ParameterSetFlat
+{
+	@Expand(ComputeParameters)             [`$(name)` `$(type)` `$(elements)`]
+	@Expand(DynamicComputeParametersTable) [`$(name)_offset` U32 1]
+}
+
+@Struct PushParameters
+{
+	[voxel_transform               M4]
+	[focus_depth                  F32]
+	[steering_angle               F32]
+	[origin_offset                F32]
+	[transmit_receive_orientation U16]
+	[readi_group                  U16]
+	[view_plane_tag      ViewPlaneTag]
+}
+@Library @Struct PushParameters
+@MATLAB  @Struct PushParameters
 
 @Struct SimpleParameters
 {
-	@Expand(Parameters) [`$(name)` `$(type)` `$(elements)`]
-	[channel_mapping               S16        MaxChannelCount       ]
-	[sparse_elements               S16        MaxEmissionsCount     ]
-	[transmit_receive_orientations U8         MaxEmissionsCount     ]
-	[steering_angles               F32        MaxEmissionsCount     ]
-	[focal_depths                  F32        MaxEmissionsCount     ]
-	[compute_stages                S32        MaxComputeShaderStages]
-	[compute_stage_parameters      S32        MaxComputeShaderStages]
-	[compute_stages_count          U32        1                     ]
-	[data_kind                     DataKind   1                     ]
+	[das_voxel_transform          M4                 ]
+	[xdc_transform                M4                 ]
+	[xdc_element_pitch            V2                 ]
+	[raw_data_dimensions          UV2                ]
+	[focal_vector                 V2                 ]
+	[transmit_receive_orientation U32                ]
+	[reconstruction_flags         ReconstructionFlags]
+	[sample_count                 U32                ]
+	[channel_count                U32                ]
+	[acquisition_count            U32                ]
+	[acquisition_kind             AcquisitionKind    ]
+	[decode_mode                  DecodeMode         ]
+	[sampling_mode                SamplingMode       ]
+	[time_offset                  F32                ]
+	[single_focus                 B32                ]
+	[single_orientation           B32                ]
+	[output_points                SV4                ]
+	[sampling_frequency           F32                ]
+	[demodulation_frequency       F32                ]
+	[speed_of_sound               F32                ]
+	[f_number                     F32                ]
+	[interpolation_mode           InterpolationMode  ]
+	[decimation_rate              U32                ]
+	[contrast_mode                ContrastMode       ]
+	[emission_parameters          EmissionParameters ]
+	[input_filter                 FilterParameters   ]
+	[readi_group_count            U32                ]
+	[readi_group                  U32                ]
+
+	[channel_mapping               S16        256]
+	[sparse_elements               S16        256]
+	[transmit_receive_orientations U8         256]
+	[steering_angles               F32        256]
+	[focal_depths                  F32        256]
+	[data_kind                     DataKind      ]
 }
 @Library @Struct SimpleParameters
 @MATLAB  @Struct SimpleParameters
@@ -300,7 +423,7 @@
 	`};`
 	``
 	`read_only u32 beamformer_acquisition_kind_flags[] = {`
-	@Expand(AcquisitionKindTable) `	($(fixed_transmits)*BeamformerAcquisitionKindFlags_FixedTransmits)|($(sparse)*BeamformerAcquisitionKindFlags_Sparse),`
+	@Expand(AcquisitionKindTable) `	($(fixed_transmits)*BeamformerAcquisitionKindFlags_FixedTransmits)|($(sparse)*BeamformerAcquisitionKindFlags_Sparse)|($(multi_orientation)*BeamformerAcquisitionKindFlags_MultiOrientation)|($(multi_depth)*BeamformerAcquisitionKindFlags_MultiDepth)|($(multi_steering)*BeamformerAcquisitionKindFlags_MultiSteering),`
 	`};`
 	``
 	`read_only str8 beamformer_acquisition_kind_strings[] = {`
@@ -413,24 +536,28 @@
 
 		@Bake
 		{
-			[FocalVectors                U32]
 			[Hadamard                    U32]
 			[IncoherentFrame             U32]
 			[SparseElements              U32]
-			[TransducerTransforms        U32]
 			[TransmitReceiveOrientations U32]
+			[TransducerTransforms        U32]
+			// TODO(rnp): don't really need all of these, they aren't all in use at once
+			[FocusDepths                 U32]
+			[OriginOffsets               U32]
+			[TiltingAngles               U32]
 
-			[AcquisitionKind             U32]
-			[AcquisitionCount            S32]
-			[SampleCount                 S32]
 			[AcquisitionByteStride       U32]
 			[ChannelByteStride           U32]
-			[ReceiveChannelCount         U16]
-			[TransmitChannelCount        U16]
-			[ReceiveTileCount            U16]
-			[TransmitTileCount           U16]
+			[SampleCount                 S32]
+			[AcquisitionKind             U32]
+			[AcquisitionCount            U16]
 			[ChunkChannelCount           U16]
-			[TransmitReceiveOrientation  U16]
+
+			// TODO(rnp): do we really need all of these?
+			[RowChannelCount             U16]
+			[ColumnChannelCount          U16]
+			[RowTileCount                U16]
+			[ColumnTileCount             U16]
 
 			[InterpolationMode           U16]
 
@@ -455,7 +582,8 @@
 			[output_frame       U64]
 			[channel_offset     U32]
 			[focus_depth        F32]
-			[steering_angle     F32]
+			[tilting_angle      F32]
+			[origin_offset      F32]
 			[tx_rx_orientation  U16]
 			[readi_group        U16]
 		}

@@ -1,4 +1,15 @@
 /* See LICENSE for license details. */
+
+// TODO(rnp): lib updates and beamformer usage notes
+// VLS/TPW:
+// - need to sort based on receive orientation on data intern
+//   - AcquisitionCount[orientation]
+//   - orientation passed in through push constants
+//   - need to calculate channel offset push constant:
+//     channel_offset - (channel_offset >= ChannelCount[0] ? ChannelCount[0] : 0);
+//   - orientation push const set based on (channel_offset < ChannelCount[0])
+//   - sum of acquisition count in each orientation is still a fixed count
+
 #define BEAMFORMER_IMPORT static
 
 #ifndef BASE_PLATFORM_H
@@ -168,17 +179,6 @@ check_shared_memory(void)
 	return result;
 }
 
-function b32
-valid_parameter_block(u32 block)
-{
-	b32 result = check_shared_memory();
-	if (result) {
-		result = lib_error_check(block < g_beamformer_library_context.bp->reserved_parameter_blocks,
-		                         ParameterBlockUnallocated);
-	}
-	return result;
-}
-
 function BeamformWork *
 try_push_work_queue(void)
 {
@@ -201,13 +201,13 @@ lib_release_lock(i32 lock)
 	beamformer_shared_memory_release_lock(g_beamformer_library_context.bp, lock);
 }
 
-u32
+BEAMFORMER_LIB_EXPORT u32
 beamformer_get_api_version(void)
 {
 	return BEAMFORMER_SHARED_MEMORY_VERSION;
 }
 
-const char *
+BEAMFORMER_LIB_EXPORT const char *
 beamformer_error_string(BeamformerLibErrorKind kind)
 {
 	#define X(type, num, string) string,
@@ -216,99 +216,418 @@ beamformer_error_string(BeamformerLibErrorKind kind)
 	return error_string_table[Min(kind, countof(error_string_table) - 1)];
 }
 
-BeamformerLibErrorKind
+BEAMFORMER_LIB_EXPORT BeamformerLibErrorKind
 beamformer_get_last_error(void)
 {
 	return g_beamformer_library_context.last_error;
 }
 
-const char *
+BEAMFORMER_LIB_EXPORT const char *
 beamformer_get_last_error_string(void)
 {
 	return beamformer_error_string(beamformer_get_last_error());
 }
 
-void
-beamformer_set_global_timeout(u32 timeout_ms)
+function u64
+beamformer_shared_memory_make_handle(BeamformerSharedMemoryHandleKind kind, u64 payload)
 {
-	g_beamformer_library_context.timeout_ms = timeout_ms;
+	static_assert(BeamformerSharedMemoryHandleKind_Count <= U16_MAX, "");
+	u64 result = ((u64)kind << 48ull) | (payload & 0x0000ffffffffffffull);
+	return result;
 }
 
-b32
-beamformer_reserve_parameter_blocks(uint32_t count)
+function u64
+beamformer_parameter_set_persistent_size(u32 channel_count, u32 event_count)
 {
-	b32 result = 0;
-	if (check_shared_memory() &&
-	    lib_error_check(count <= BeamformerMaxParameterBlocks, ParameterBlockOverflow))
-	{
-		g_beamformer_library_context.bp->reserved_parameter_blocks = count;
-		result = 1;
+	BeamformerParameterSet *ps = 0;
+	u64 result = channel_count * sizeof(*ps->channel_mapping);
+	// TODO(rnp): event remap table size
+	if (0) {
+		static_assert(BeamformerMaxAcquisitionCount <= U16_MAX, "");
+		result += event_count * sizeof(u16);
+	}
+	return result;
+}
+
+function BeamformerFreePageRun *
+beamformer_page_allocator_find_free_page_run(BeamformerPageAllocatorContext *ctx, void *memory,
+                                             u32 page_size, u32 page_count, b32 reverse)
+{
+	BeamformerFreePageRun *result = 0;
+
+	u8 *base = (u8 *)memory + ctx->offset;
+	u32 page_run_page = ctx->first_free_page;
+
+	BeamformerFreePageRun *pr = page_run_page != -1u ? (void *)(base + page_run_page * page_size) : 0;
+	if (reverse) {
+		if (pr) pr = (void *)(base + pr->prev_page * page_size);
+		while (pr && pr->prev_page != page_run_page) {
+			if (pr->page_count >= page_count)
+				break;
+			pr = (void *)(base + pr->prev_page * page_size);
+		}
+	} else {
+		while (pr && pr->next_page != page_run_page) {
+			if (pr->page_count >= page_count)
+				break;
+			pr = (void *)(base + pr->next_page * page_size);
+		}
+	}
+
+	if (pr && pr->page_count >= page_count)
+		result = pr;
+
+	return result;
+}
+
+function BeamformerMemoryAllocation *
+beamformer_page_allocate(BeamformerPageAllocatorContext *ctx, void *memory, u32 page_size,
+                         b32 reverse, ArenaAllocateInfo info)
+{
+	for (;;) {
+		u64 expected = 0;
+		if (atomic_cas_u64(&ctx->lock, &expected, 1))
+			break;
+		cpu_yield();
+	}
+
+	u64 needed_size = AlignUpPowerOfTwo(info.size * info.count + sizeof(BeamformerMemoryAllocation), info.align);
+	u32 page_count  = DivRoundUp(needed_size, page_size);
+
+	u8 *base = (u8 *)memory + ctx->offset;
+	BeamformerMemoryAllocation *result = 0;
+
+	BeamformerFreePageRun *pr = beamformer_page_allocator_find_free_page_run(ctx, memory, page_size, page_count, reverse);
+	if (pr) {
+		u32 pr_page = (u32)((u8 *)pr - base) / page_size;
+		u32 remaining_count = pr->page_count - page_count;
+
+		if (reverse) {
+			result = (void *)((u8 *)pr + remaining_count * page_size);
+			if (remaining_count)
+				pr->page_count = remaining_count;
+		} else {
+			result = (void *)pr;
+			if (remaining_count) {
+				u32 new_free_page = pr_page + page_count;
+
+				BeamformerFreePageRun *next = (void *)(base + new_free_page * page_size);
+				next->page_count = remaining_count;
+
+				if (pr->next_page == pr_page) {
+					next->prev_page = new_free_page;
+					next->next_page = new_free_page;
+				} else {
+					BeamformerFreePageRun *prev = (void *)(base + pr->prev_page * page_size);
+					BeamformerFreePageRun *nn   = (void *)(base + pr->next_page * page_size);
+
+					next->prev_page = pr->prev_page;
+					next->next_page = pr->next_page;
+					prev->next_page = new_free_page;
+					nn->prev_page   = new_free_page;
+				}
+
+				if (ctx->first_free_page == pr_page)
+					ctx->first_free_page = new_free_page;
+			}
+		}
+
+		if (!remaining_count) {
+			if (pr->next_page == pr_page) {
+				ctx->first_free_page = -1u;
+			} else {
+				BeamformerFreePageRun *next = (void *)(base + pr->next_page * page_size);
+				BeamformerFreePageRun *prev = (void *)(base + pr->prev_page * page_size);
+
+				next->prev_page = pr->prev_page;
+				prev->next_page = pr->next_page;
+
+				if (ctx->first_free_page == pr_page)
+					ctx->first_free_page = pr->next_page;
+			}
+		}
+
+		zero_struct(result);
+		result->size       = info.size * info.count;
+		result->align      = info.align;
+		result->page_count = page_count;
+	}
+
+	store_fence();
+	atomic_store_u64(&ctx->lock, 0);
+
+	return result;
+}
+
+function u32
+beamformer_shared_memory_persistent_alloc(BeamformerSharedMemory *sm, u64 bytes)
+{
+	const u32 page_size = BEAMFORMER_SHARED_MEMORY_PARAMETER_PAGE_SIZE;
+
+	ArenaAllocateInfo info = {.align = 1, .count = 1, .size = bytes};
+	BeamformerMemoryAllocation *ma = beamformer_page_allocate(&sm->persistent, sm, page_size, 1, info);
+	if unlikely(!ma) {
+		ma = beamformer_page_allocate(&sm->transient, sm, BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE, 1, info);
+		if (ma) {
+			u32 page_count = ma->page_count * BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE
+			                                / BEAMFORMER_SHARED_MEMORY_PARAMETER_PAGE_SIZE;
+
+			BeamformerFreePageRun *new_pr = (void *)ma;
+			zero_struct(new_pr);
+			new_pr->page_count = page_count;
+
+			if (sm->persistent.first_free_page != -1u) {
+				BeamformerFreePageRun *pr   = (void *)((u8 *)sm + sm->persistent.offset + sm->persistent.first_free_page * page_size);
+				BeamformerFreePageRun *next = (void *)((u8 *)sm + sm->persistent.offset + pr->next_page * page_size);
+				BeamformerFreePageRun *prev = (void *)((u8 *)sm + sm->persistent.offset + pr->prev_page * page_size);
+
+				new_pr->prev_page = pr->prev_page;
+				new_pr->next_page = pr->next_page;
+				next->prev_page = 0;
+				prev->next_page = 0;
+
+				if (sm->persistent.first_free_page == 0)
+					new_pr->page_count += pr->page_count;
+			}
+			sm->persistent.offset = (u64)((u8 *)new_pr - (u8 *)sm);
+			sm->persistent.first_free_page  = 0;
+			sm->persistent.page_count      += page_count;
+		}
+		ma = beamformer_page_allocate(&sm->persistent, sm, page_size, 1, info);
+	}
+
+	u32 result = -1u;
+	if (ma) {
+		u8 *end = (u8 *)sm + sm->persistent.offset + sm->persistent.page_count * page_size;
+		result = (end - (u8 *)ma) / page_size - 1;
 	}
 	return result;
 }
 
 function b32
-validate_parameters(BeamformerParameters *bp)
+beamformer_lib_validate_data_descriptor(BeamformerDataDescriptor dd)
 {
-	if (!lib_error_check(Between(bp->contrast_mode, 0, BeamformerContrastMode_Count - 1), InvalidContrastMode))
+	if (!lib_error_check(Between(dd.kind, 0, BeamformerDataKind_Count - 1), InvalidDataKind))
 		return 0;
 
-	u32 contrast_raw_sample_count = bp->acquisition_count * bp->sample_count * beamformer_contrast_mode_samples[bp->contrast_mode];
-	if (!lib_error_check(contrast_raw_sample_count <= bp->raw_data_dimensions.x, DataSizeMismatch))
+	if (!lib_error_check(Between(dd.contrast_mode, 0, BeamformerContrastMode_Count - 1), InvalidContrastMode))
 		return 0;
-
-	// NOTE(rnp): frame size checks
-	{
-		// TODO(rnp): this check is overly conservative, what if we are exporting something smaller than Float32Complex
-		u64 buffer_size     = g_beamformer_library_context.bp->beamformed_frame_buffer_size;
-		u64 frame_size      = Max(1, bp->output_points.x) * Max(1, bp->output_points.y) * Max(1, bp->output_points.z)
-		                      * beamformer_data_kind_byte_size[BeamformerDataKind_Float32Complex];
-		u64 incoherent_size = frame_size / 2;
-		if (bp->coherency_weighting)
-			buffer_size -= incoherent_size;
-
-		if (!lib_error_check(frame_size <= buffer_size, FrameSizeOverflow))
-			return 0;
-	}
 
 	return 1;
 }
 
 function b32
-validate_pipeline(i32 *shaders, u32 shader_count, BeamformerDataKind data_kind)
+beamformer_parameter_set_validate(BeamformerParameterSet *ps)
 {
-	b32 data_kind_test = Between(data_kind, 0, BeamformerDataKind_Count - 1);
-	if (!lib_error_check(data_kind_test, InvalidDataKind))
+	BeamformerDataDescriptor dd = beamformer_data_descriptor_for_compute_parameters((BeamformerComputeParameters *)ps);
+	// NOTE(rnp): not an error here for contrast mode to be unknown. want ui to display "unknown"
+	if (!beamformer_lib_validate_data_descriptor(dd) &&
+	    g_beamformer_library_context.last_error != BeamformerLibErrorKind_InvalidContrastMode)
 		return 0;
 
-	if (!lib_error_check(shader_count <= BeamformerMaxComputeShaderStages, ComputeStageOverflow))
+	if ((ps->reconstruction_flags & BeamformerReconstructionFlags_Demodulate) != 0 &&
+	    !lib_error_check(!beamformer_data_kind_complex[dd.kind], InvalidDemodulationDataKind))
 		return 0;
 
-	for (u32 i = 0; i < shader_count; i++) {
-		b32 stage_test = Between(shaders[i], BeamformerShaderKind_ComputeFirst, BeamformerShaderKind_ComputeLast);
-		if (!lib_error_check(stage_test, InvalidComputeStage))
+	// NOTE(rnp): frame size check
+	{
+		// TODO(rnp): this check is overly conservative, what if we are exporting something smaller than Float32Complex
+		u64 buffer_size = g_beamformer_library_context.bp->beamformed_frame_buffer_size;
+		u64 frame_size  = Max(1, ps->output_points.x) * Max(1, ps->output_points.y) * Max(1, ps->output_points.z)
+		                  * beamformer_data_kind_byte_size[BeamformerDataKind_Float32Complex];
+		if (!lib_error_check(frame_size <= buffer_size, FrameSizeOverflow))
 			return 0;
-
-		if (shaders[i] == BeamformerShaderKind_Hilbert &&
-		    !lib_error_check(g_beamformer_library_context.bp->capabilities.hilbert != 0, InvalidComputeStage))
-			return 0;
-
-		if (shaders[i] == BeamformerShaderKind_Demodulate &&
-		    !lib_error_check(!beamformer_data_kind_complex[data_kind], InvalidDemodulationDataKind))
-		{
-			return 0;
-		}
 	}
 
-	b32 start_stage_test = shaders[0] == BeamformerShaderKind_Demodulate ||
-	                       shaders[0] == BeamformerShaderKind_Decode;
-	if (!lib_error_check(start_stage_test, InvalidStartShader))
-		return 0;
+	// NOTE(rnp): total event count check
+	{
+		u32 events = dd.dimensions.E[BeamformerRFDimension_Events];
+		if (!lib_error_check(events < BeamformerMaxAcquisitionCount, EventCountOverflow))
+			return 0;
+	}
+
+	// NOTE(rnp): generic parameter set checks
+	{
+		b32 result = 1;
+		result &= ps->channel_mapping       != 0;
+		result &= ps->transducer_transforms != 0;
+
+		u64 flags = beamformer_acquisition_kind_flags[ps->acquisition_kind];
+		if (flags & BeamformerAcquisitionKindFlags_MultiDepth)
+			result &= ps->focus_depths != 0;
+		if (flags & BeamformerAcquisitionKindFlags_MultiSteering)
+			result &= (ps->tilting_angles != 0 || ps->origin_offsets != 0);
+		if (flags & BeamformerAcquisitionKindFlags_MultiOrientation)
+			result &= ps->transmit_receive_orientations != 0;
+		if (flags & BeamformerAcquisitionKindFlags_Sparse)
+			result &= ps->sparse_elements != 0;
+
+		if (!lib_error_check(result, ParameterSetInvalid))
+			return 0;
+	}
 
 	return 1;
 }
 
-u64
+#define beamformer_shared_memory_transient_alloc(sm, ...) beamformer_shared_memory_transient_alloc_(sm, (ArenaAllocateInfo){.align = 8, .count = 1, __VA_ARGS__})
+function BeamformerSharedMemoryAllocationHandle
+beamformer_shared_memory_transient_alloc_(BeamformerSharedMemory *sm, ArenaAllocateInfo info)
+{
+	BeamformerMemoryAllocation *ma = beamformer_page_allocate(&sm->transient, sm, BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE, 0, info);
+	BeamformerSharedMemoryAllocationHandle result = {0};
+	if (ma) {
+		u64 page = (u64)((u8 *)ma - ((u8 *)sm + sm->transient.offset)) / BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE;
+		result.v = beamformer_shared_memory_make_handle(BeamformerSharedMemoryHandleKind_Memory, page);
+	}
+	return result;
+}
+
+function void *
+beamformer_parameter_register_persistent_data(BeamformerSharedMemory *sm, BeamformerParameterRegister *reg)
+{
+	const u64 page_size = BEAMFORMER_SHARED_MEMORY_PARAMETER_PAGE_SIZE;
+	u8   *base   = (u8 *)sm + sm->persistent.offset + (sm->persistent.page_count - 1) * page_size;
+	void *result = base - reg->first_page * page_size;
+	return result;
+}
+
+function void
+beamformer_shared_memory_release_persistent_pages(BeamformerSharedMemory *sm, u32 page, u32 count)
+{
+	BeamformerPageAllocatorContext *pa = &sm->persistent;
+
+	// NOTE(rnp): pages in persistent set refer to pages from end but
+	// beamformer_shared_memory_release_pages expects pages from start
+	// so this must get reversed
+	page = pa->page_count - (page + count);
+	u32 free = beamformer_shared_memory_release_pages((u8 *)sm + pa->offset, pa->first_free_page,
+	                                                  page, count, BEAMFORMER_SHARED_MEMORY_PARAMETER_PAGE_SIZE);
+
+	pa->first_free_page = free;
+}
+
+function b32
+beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_index)
+{
+	assert(register_index < BeamformerParameterRegistersCount);
+
+	BeamformerSharedMemory *sm = g_beamformer_library_context.bp;
+
+	u64 flags = beamformer_acquisition_kind_flags[ps->acquisition_kind];
+
+	BeamformerDataDescriptor dd = beamformer_data_descriptor_for_compute_parameters((BeamformerComputeParameters *)ps);
+
+	BeamformerParameterSetFlat sf[1] = {{beamformer_parameter_set_dynamic_field_init_literal}};
+
+	static_assert(offsetof(BeamformerParameterSetFlat, readi_group_count) + sizeof(sf->readi_group_count)
+	              == sizeof(BeamformerComputeParameters), "Hey Stinky!");
+	memory_copy(sf, ps, sizeof(BeamformerComputeParameters));
+
+	u32 offset = AlignUpPowerOfTwo(sizeof(BeamformerParameterSetFlat), 16);
+	sf->transducer_transforms_offset = offset;
+	offset += ps->transducer_tile_count[0] * ps->transducer_tile_count[1] * sizeof(*ps->transducer_transforms);
+
+	u32 events = dd.dimensions.E[BeamformerRFDimension_Events];
+
+	if (flags & BeamformerAcquisitionKindFlags_Sparse) {
+		sf->sparse_elements_offset = AlignUpPowerOfTwo(offset, 16);
+		offset += events * sizeof(*ps->sparse_elements);
+	}
+
+	if (flags & BeamformerAcquisitionKindFlags_MultiDepth) {
+		sf->focus_depths_offset = AlignUpPowerOfTwo(offset, 16);
+		offset += events * sizeof(*ps->focus_depths);
+	}
+
+	if (flags & BeamformerAcquisitionKindFlags_MultiSteering) {
+		if (ps->origin_offsets) {
+			sf->origin_offsets_offset = AlignUpPowerOfTwo(offset, 16);
+			offset += events * sizeof(*ps->origin_offsets);
+		}
+
+		if (ps->tilting_angles) {
+			sf->tilting_angles_offset = AlignUpPowerOfTwo(offset, 16);
+			offset += events * sizeof(*ps->tilting_angles);
+		}
+	}
+
+	// TODO(rnp): delete with above change
+	if (flags & BeamformerAcquisitionKindFlags_MultiOrientation) {
+		sf->transmit_receive_orientations_offset = AlignUpPowerOfTwo(offset, 16);
+		offset += events * sizeof(u8);
+	}
+
+
+	u64 persistent_bytes = beamformer_parameter_set_persistent_size(dd.dimensions.E[BeamformerRFDimension_Channels],
+	                                                                dd.dimensions.E[BeamformerRFDimension_Events]);
+
+	BeamformerParameterRegister *reg = sm->parameter_registers + register_index;
+	if (reg->page_count) {
+		beamformer_shared_memory_release_persistent_pages(sm, reg->first_page, reg->page_count);
+		reg->first_page = -1u;
+		reg->page_count = 0;
+	}
+
+	u32 persistent_page  = beamformer_shared_memory_persistent_alloc(sm, persistent_bytes);
+	u32 persistent_count = DivRoundUp(persistent_bytes, BEAMFORMER_SHARED_MEMORY_PARAMETER_PAGE_SIZE);
+	BeamformerSharedMemoryAllocationHandle transient_handle = {0};
+	if (persistent_page != -1u)
+		transient_handle = beamformer_shared_memory_transient_alloc(sm, .size = offset, .align = alignof(BeamformerParameterSetFlat));
+
+	b32 result = transient_handle.v != 0;
+	if (!transient_handle.v) {
+		beamformer_shared_memory_release_persistent_pages(sm, persistent_page, persistent_count);
+	} else {
+		reg->first_page = persistent_page;
+		reg->page_count = persistent_count;
+		reg->release_requested = 0;
+
+		reg->data_description = dd;
+
+		////////////////////////////
+		// NOTE(rnp): persistent data
+		{
+			u8 *persistent_data = beamformer_parameter_register_persistent_data(sm, reg);
+			memory_copy(persistent_data, ps->channel_mapping, sizeof(*ps->channel_mapping) * dd.dimensions.E[BeamformerRFDimension_Channels]);
+
+			// NOTE(rnp): build acquisition table
+			// TODO(rnp): remap table for acquisitions. use below for storing focus and in push_data
+		}
+
+		////////////////////////////
+		// NOTE(rnp): transient data
+		{
+			BeamformerParameterSetFlat *nf = beamformer_shared_memory_allocation_pointer(sm, transient_handle);
+			memory_copy(nf, sf, sizeof(*nf));
+
+			u32 events = dd.dimensions.E[BeamformerRFDimension_Events];
+			u32 transducer_tile_count = ps->transducer_tile_count[0] * ps->transducer_tile_count[1];
+
+			u32 filter_length = 0;
+			if (nf->input_filter.kind == BeamformerFilterKind_Generic) {
+				filter_length = sf->input_filter.generic.length;
+				if (nf->input_filter.complex)
+					filter_length *= 2;
+			}
+
+			beamformer_parameter_set_flat_append_dynamic_data(nf, ps, events, transducer_tile_count, filter_length);
+		}
+
+		BeamformerSharedMemoryAllocationHandle old_handle;
+		old_handle.v = atomic_swap_u64(&reg->transient_handle.v, transient_handle.v);
+
+		if (old_handle.v) beamformer_shared_memory_allocation_release(sm, old_handle);
+	}
+	return result;
+}
+
+BEAMFORMER_LIB_EXPORT void
+beamformer_set_global_timeout(u32 timeout_ms)
+{
+	g_beamformer_library_context.timeout_ms = timeout_ms;
+}
+
+BEAMFORMER_LIB_EXPORT u64
 beamformer_maximum_rf_data_size(void)
 {
 	u64 result = U64_MAX;
@@ -320,105 +639,17 @@ beamformer_maximum_rf_data_size(void)
 	return result;
 }
 
-u64
-beamformer_maximum_frames_for_parameters(BeamformerParameters *bp)
+BEAMFORMER_LIB_EXPORT u64
+beamformer_maximum_frames_for_parameters(BeamformerParameterSet *bp)
 {
 	u64 result = U64_MAX;
-	if (check_shared_memory() && validate_parameters(bp)) {
+	if (check_shared_memory() && beamformer_parameter_set_validate(bp)) {
 		// TODO(rnp): overly conservative frame size check
-		u64 buffer_size     = g_beamformer_library_context.bp->beamformed_frame_buffer_size;
-		u64 frame_size      = Max(1, bp->output_points.x) * Max(1, bp->output_points.y) * Max(1, bp->output_points.z)
-		                      * beamformer_data_kind_byte_size[BeamformerDataKind_Float32Complex];
-		u64 incoherent_size = frame_size / 2;
-		if (bp->coherency_weighting)
-			buffer_size -= incoherent_size;
+		u64 buffer_size = g_beamformer_library_context.bp->beamformed_frame_buffer_size;
+		u64 frame_size  = Max(1, bp->output_points.x) * Max(1, bp->output_points.y) * Max(1, bp->output_points.z)
+		                  * beamformer_data_kind_byte_size[BeamformerDataKind_Float32Complex];
+		frame_size = AlignUpPowerOfTwo(frame_size, BeamformerFrameAlignment);
 		result = buffer_size / frame_size;
-	}
-	return result;
-}
-
-u64
-beamformer_maximum_frames_for_simple_parameters(BeamformerSimpleParameters *bp)
-{
-	u64 result = beamformer_maximum_frames_for_parameters((BeamformerParameters *)bp);
-	return result;
-}
-
-function b32
-parameter_block_region_upload(const void *data, u32 size, u32 block, u32 block_offset, i32 timeout_ms)
-{
-	i32 lock   = BeamformerSharedMemoryLockKind_Count + (i32)block;
-	b32 result = valid_parameter_block(block) && lib_try_lock(lock, timeout_ms);
-	if (result) {
-		memory_copy((u8 *)beamformer_parameter_block(g_beamformer_library_context.bp, block) + block_offset,
-		            data, size);
-		beamformed_shared_memory_dirty_flag(g_beamformer_library_context.bp, block, BeamformerParameterDirtyFlag_Parameters);
-		lib_release_lock(lock);
-	}
-	return result;
-}
-
-b32
-beamformer_set_pipeline_stage_parameters_at(u32 stage_index, i32 parameter, u32 block)
-{
-	u32 offset  = BeamformerParameterBlockRegionOffsets[BeamformerParameterBlockRegion_ComputePipeline];
-	offset     += offsetof(BeamformerComputePipeline, parameters);
-	offset     += (stage_index % BeamformerMaxComputeShaderStages) * sizeof(BeamformerShaderParameters);
-	b32 result  = parameter_block_region_upload(&parameter, sizeof(BeamformerShaderParameters), block,
-	                                            offset, g_beamformer_library_context.timeout_ms);
-	return result;
-}
-
-b32
-beamformer_set_pipeline_stage_parameters(u32 stage_index, i32 parameter)
-{
-	b32 result = beamformer_set_pipeline_stage_parameters_at(stage_index, parameter, 0);
-	return result;
-}
-
-b32
-beamformer_push_pipeline_at(i32 *shaders, u32 shader_count, BeamformerDataKind data_kind, u32 block)
-{
-	b32 result = 0;
-	if (check_shared_memory() && validate_pipeline(shaders, shader_count, data_kind)) {
-		i32 lock = BeamformerSharedMemoryLockKind_Count + (i32)block;
-		if (valid_parameter_block(block) && lib_try_lock(lock, g_beamformer_library_context.timeout_ms)) {
-			BeamformerParameterBlock *b = beamformer_parameter_block(g_beamformer_library_context.bp, block);
-			memory_copy(&b->pipeline.shaders, shaders, shader_count * sizeof(*shaders));
-			beamformed_shared_memory_dirty_flag(g_beamformer_library_context.bp, block, BeamformerParameterDirtyFlag_Parameters);
-			b->pipeline.shader_count = shader_count;
-			b->pipeline.data_kind    = data_kind;
-			lib_release_lock(lock);
-			result = 1;
-		}
-	}
-	return result;
-}
-
-b32
-beamformer_push_pipeline(i32 *shaders, u32 shader_count, BeamformerDataKind data_kind)
-{
-	b32 result = beamformer_push_pipeline_at(shaders, shader_count, data_kind, 0);
-	return result;
-}
-
-b32
-beamformer_create_filter(BeamformerFilterParameters *filter, u8 filter_slot, u8 parameter_block)
-{
-	b32 result = 0;
-	if (lib_error_check(filter->kind >= 0 && filter->kind < BeamformerFilterKind_Count, InvalidFilterKind)) {
-		if (check_shared_memory()) {
-			BeamformWork *work = try_push_work_queue();
-			if (work) {
-				BeamformerCreateFilterContext *ctx = &work->create_filter_context;
-				work->kind = BeamformerWorkKind_CreateFilter;
-				ctx->parameters      = *filter;
-				ctx->filter_slot     = filter_slot     % BeamformerFilterSlots;
-				ctx->parameter_block = parameter_block % BeamformerMaxParameterBlocks;
-				beamform_work_queue_push_commit(&g_beamformer_library_context.bp->external_work_queue);
-				result = 1;
-			}
-		}
 	}
 	return result;
 }
@@ -430,32 +661,52 @@ beamformer_flush_commands(void)
 	beamformer_shared_memory_take_lock(g_beamformer_library_context.bp, lock, 0);
 }
 
-#define BEAMFORMER_UPLOAD_FNS \
-	X(channel_mapping,               i16, 1, ChannelMapping) \
-	X(focal_vectors,                 f32, 2, FocalVectors)   \
-	X(sparse_elements,               i16, 1, SparseElements) \
-	X(transmit_receive_orientations, u8,  1, TransmitReceiveOrientations)
+BEAMFORMER_LIB_EXPORT b32
+beamformer_push_parameter_register(BeamformerParameterSet *ps, u32 register_index)
+{
+	b32 result = check_shared_memory();
+	if (result && lib_error_check(register_index < BeamformerParameterRegistersCount, InvalidParameterRegister)) {
+		BeamformerSharedMemory *sm = g_beamformer_library_context.bp;
 
-#define X(name, dtype, elements, region_name) \
-b32 beamformer_push_##name ##_at(const dtype *data, u32 count, u32 block) { \
-	b32 result = 0; \
-	if (lib_error_check(count <= countof(((BeamformerParameterBlock *)0)->name), BufferOverflow)) { \
-		result = parameter_block_region_upload(data, count * elements * sizeof(dtype), block, \
-		                                       offsetof(BeamformerParameterBlock, name),      \
-		                                       g_beamformer_library_context.timeout_ms);      \
-	} \
-	return result; \
+		result = beamformer_parameter_set_validate(ps) &&
+		         beamformer_parameter_set_try_commit(ps, register_index);
+		if (result)
+			bitset_set(sm->parameter_registers_used_masks, countof(sm->parameter_registers_used_masks), register_index);
+	}
+	return result;
 }
-BEAMFORMER_UPLOAD_FNS
-#undef X
 
-#define X(name, dtype, ...) \
-b32 beamformer_push_##name (const dtype *data, u32 count) { \
-	b32 result = beamformer_push_##name ##_at(data, count, 0); \
-	return result; \
+BEAMFORMER_LIB_EXPORT b32
+beamformer_clear_parameter_register(u32 register_index)
+{
+	b32 result = check_shared_memory();
+	if (result && lib_error_check(register_index < BeamformerParameterRegistersCount, InvalidParameterRegister)) {
+		BeamformWork *work = try_push_work_queue();
+		if (work) {
+			BeamformerSharedMemory *sm = g_beamformer_library_context.bp;
+			work->kind = BeamformerWorkKind_ClearRegister;
+			work->clear_register_index = register_index;
+			beamform_work_queue_push_commit(&sm->external_work_queue);
+			beamformer_flush_commands();
+			result = 1;
+
+			// TODO(rnp): may need to try and release persistent pages back into transient space
+			BeamformerParameterRegister *reg = sm->parameter_registers + register_index;
+			if (reg->page_count) {
+				beamformer_shared_memory_release_persistent_pages(sm, reg->first_page, reg->page_count);
+				reg->first_page = -1u;
+				reg->page_count = 0;
+			}
+
+			BeamformerSharedMemoryAllocationHandle old_handle;
+			old_handle.v = atomic_swap_u64(&reg->transient_handle.v, 0);
+			if (old_handle.v) beamformer_shared_memory_allocation_release(sm, old_handle);
+
+			bitset_clear(sm->parameter_registers_used_masks, countof(sm->parameter_registers_used_masks), register_index);
+		}
+	}
+	return result;
 }
-BEAMFORMER_UPLOAD_FNS
-#undef X
 
 #define BEAMFORMER_REDUCE_A1S2_CONTRAST_FN(name) void name(void *restrict output_v, \
                                                            void *restrict input_v, \
@@ -482,39 +733,58 @@ function BEAMFORMER_REDUCE_A1S2_CONTRAST_FN(beamformer_reduce_a1s2_contrast_##ty
 BEAMFORMER_REDUCE_A1S2_CONTRAST_LIST
 #undef X
 
+function u64
+beamformer_data_descriptor_byte_size(BeamformerDataDescriptor dd)
+{
+	u32 d[countof(dd.dimensions.E)];
+	for EachElement(dd.dimensions.E, it)
+		d[it] = Max(1, dd.dimensions.E[it]);
+
+	u64 result = beamformer_data_kind_byte_size[dd.kind];
+	for EachElement(d, it)
+		result *= d[it];
+
+	return result;
+}
+
 function b32
-beamformer_push_data_base(void *data, u64 data_size, i32 timeout_ms, u32 block)
+beamformer_push_data_base(const void *data, BeamformerSharedMemory *sm, i32 timeout_ms,
+                          const BeamformerDataDescriptor *raw_description,
+                          const BeamformerDataDescriptor *flat_description,
+                          const u16 *channel_mapping)
 {
 	b32 result = 0;
-	BeamformerSharedMemory   *sm = g_beamformer_library_context.bp;
-	BeamformerParameterBlock *b  = beamformer_parameter_block(sm, block);
-	BeamformerParameters     *bp = &b->parameters;
-	BeamformerDataKind     data_kind     = b->pipeline.data_kind;
-	BeamformerContrastMode contrast_mode = bp->contrast_mode;
+	BeamformerDataKind data_kind = raw_description->kind;
 
 	u64 max_rf_size = sm->capabilities.max_rf_data_size;
-	u32 rf_size     = bp->acquisition_count * bp->sample_count * bp->channel_count * beamformer_data_kind_byte_size[data_kind];
-	u32 raw_size    = bp->raw_data_dimensions.x * bp->raw_data_dimensions.y * beamformer_data_kind_byte_size[data_kind];
+	u64 rf_size     = beamformer_data_descriptor_byte_size(*flat_description);
+	u64 raw_size    = beamformer_data_descriptor_byte_size(*raw_description);
+
+	u32 sample_count  = flat_description->dimensions.E[BeamformerRFDimension_Samples];
+	u32 event_count   = flat_description->dimensions.E[BeamformerRFDimension_Events];
+	u32 channel_count = flat_description->dimensions.E[BeamformerRFDimension_Channels];
+
+	u32 contrast_raw_sample_count = event_count * sample_count * beamformer_contrast_mode_samples[raw_description->contrast_mode];
+
+	b32 data_size_check = rf_size <= raw_size && contrast_raw_sample_count <= raw_description->dimensions.x;
 
 	// TODO(rnp): support multi push upload so that max_rf_size is actual limit
 	if (lib_try_lock(BeamformerSharedMemoryLockKind_UploadRF, timeout_ms)) {
 		BeamformerSharedMemoryAllocationHandle rf_handle = beamformer_shared_memory_transient_alloc(sm, .size = rf_size, .align = BEAMFORMER_RF_ALIGN);
-		if (lib_error_check(rf_handle != 0, TransientSpaceOverflow) &&
+		if (lib_error_check(rf_handle.v != 0, TransientSpaceOverflow) &&
 		    lib_error_check(rf_size <= max_rf_size, RFDataSizeOverflow) &&
-		    lib_error_check(rf_size <= data_size && data_size == raw_size, DataSizeMismatch))
+		    lib_error_check(data_size_check, DataSizeMismatch))
 		{
-			u32 channel_count      = bp->channel_count;
-			u32 out_channel_stride = beamformer_data_kind_byte_size[data_kind] * bp->sample_count * bp->acquisition_count;
-			u32 in_channel_stride  = beamformer_data_kind_byte_size[data_kind] * bp->raw_data_dimensions.x;
+			u32 out_channel_stride = sample_count * event_count   * beamformer_data_kind_byte_size[data_kind];
+			u32 in_channel_stride  = raw_description->dimensions.x * beamformer_data_kind_byte_size[data_kind];
 
 			u8 *base = beamformer_shared_memory_allocation_pointer(sm, rf_handle);
 			for (u32 channel = 0; channel < channel_count; channel++) {
-				u16 data_channel = (u16)b->channel_mapping[channel];
 				u32 out_off = out_channel_stride * channel;
-				u32 in_off  = in_channel_stride  * data_channel;
+				u32 in_off  = in_channel_stride  * channel_mapping[channel];
 
 				u8 *memory = base + out_off;
-				switch (contrast_mode) {
+				switch (raw_description->contrast_mode) {
 				default:{
 					/* NOTE(rnp): non temporal copy would be better, but we can't ensure
 					 * 64 byte boundaries. */
@@ -539,24 +809,27 @@ beamformer_push_data_base(void *data, u64 data_size, i32 timeout_ms, u32 block)
 					};
 					beamformer_reduce_a1s2_contrast_fn *reduce = reduce_a1s2_fn_table[reduce_a1s2_index_map[data_kind]];
 
-					u32 sample_count       = bp->sample_count * beamformer_data_kind_element_count[data_kind];
-					u32 acquisition_stride = sample_count * beamformer_data_kind_element_size[data_kind];
-					for (u32 acquisition = 0; acquisition < bp->acquisition_count; acquisition++) {
-						void *out = memory + acquisition * acquisition_stride;
-						void *in  = (u8 *)data + in_off + 3 * acquisition * acquisition_stride;
-						reduce(out, in, sample_count);
+					u32 flat_sample_count = sample_count * beamformer_data_kind_element_count[data_kind];
+					u32 event_stride      = sample_count * beamformer_data_kind_byte_size[data_kind];
+					u32 in_stride         = event_stride * beamformer_contrast_mode_samples[raw_description->contrast_mode];
+					for (u32 event = 0; event < event_count; event++) {
+						void *out = memory + event * event_stride;
+						void *in  = (u8 *)data + in_off + in_stride * event;
+						reduce(out, in, flat_sample_count);
 					}
 				}break;
 				}
 			}
 
-			/* TODO(rnp): need a better way to communicate this */
-			atomic_store_u64(&sm->rf_handle, rf_handle);
+			BeamformerSharedMemoryAllocationHandle old_handle;
+			old_handle.v = atomic_swap_u64(&sm->rf_handle.v, rf_handle.v);
+			assert(old_handle.v == 0);
+
 			g_beamformer_library_context.new_rf = 1;
 			result = 1;
 		}
 
-		if (!result && rf_handle) {
+		if (!result && rf_handle.v) {
 			beamformer_shared_memory_allocation_release(sm, rf_handle);
 			lib_release_lock(BeamformerSharedMemoryLockKind_UploadRF);
 		}
@@ -564,108 +837,139 @@ beamformer_push_data_base(void *data, u64 data_size, i32 timeout_ms, u32 block)
 	return result;
 }
 
-function b32
-beamformer_start_compute(u64 offset, u32 image_plane_tag, u32 parameter_slot)
+BEAMFORMER_LIB_EXPORT b32
+beamformer_push_data(const void *data, const BeamformerDataDescriptor *raw_descriptor, u32 register_index)
 {
 	b32 result = 0;
 	if (check_shared_memory()) {
-		u32 reserved_blocks = g_beamformer_library_context.bp->reserved_parameter_blocks;
-		if (lib_error_check(parameter_slot < reserved_blocks, ParameterBlockUnallocated) &&
-		    lib_error_check(image_plane_tag < BeamformerViewPlaneTag_Count, InvalidImagePlane))
+		BeamformerSharedMemory *sm = g_beamformer_library_context.bp;
+		u32 timeout_ms = g_beamformer_library_context.timeout_ms;
+		if (lib_error_check(register_index < BeamformerParameterRegistersCount, InvalidParameterRegister) &&
+		    beamformer_lib_validate_data_descriptor(*raw_descriptor))
 		{
-			// TODO(rnp): this stuff will be passed in rather than taken from the existing set
-			BeamformerParameterBlock *pb = beamformer_parameter_block(g_beamformer_library_context.bp, parameter_slot);
-			BeamformerParameters     *bp = &pb->parameters;
-
-			BeamformWork *work = try_push_work_queue();
-			if (work) {
-				b32 new_rf = g_beamformer_library_context.new_rf;
-				g_beamformer_library_context.new_rf = 0;
-				work->kind = new_rf ? BeamformerWorkKind_WaitThenCompute : BeamformerWorkKind_Compute;
-				work->compute_context.view_plane        = image_plane_tag;
-				work->compute_context.parameter_set     = parameter_slot;
-				work->compute_context.rf_offset         = offset;
-				work->compute_context.steering_angle    = bp->single_focus ? bp->focal_vector.x : pb->focal_vectors[0].x;
-				work->compute_context.focus_depth       = bp->single_focus ? bp->focal_vector.y : pb->focal_vectors[0].y;
-				work->compute_context.tx_rx_orientation = bp->single_orientation ? bp->transmit_receive_orientation
-				                                                                 : pb->transmit_receive_orientations[0];
-				memory_copy(&work->compute_context.voxel_transform, &bp->das_voxel_transform, sizeof(bp->das_voxel_transform));
-				beamform_work_queue_push_commit(&g_beamformer_library_context.bp->external_work_queue);
-				beamformer_flush_commands();
-				result = 1;
-			}
+			BeamformerParameterRegister *reg = sm->parameter_registers + register_index;
+			result = beamformer_push_data_base(data, sm, timeout_ms, raw_descriptor, &reg->data_description,
+			                                   beamformer_parameter_register_persistent_data(sm, reg));
 		}
 	}
 	return result;
 }
 
 function b32
-beamformer_push_data(void *data, u64 data_size, u32 parameter_slot)
+beamformer_start_compute_base(const BeamformerPushParameters *pp, BeamformerParameterRegister *reg)
 {
 	b32 result = 0;
-	if (check_shared_memory()) {
-		u32 reserved_blocks = g_beamformer_library_context.bp->reserved_parameter_blocks;
-		result = lib_error_check(parameter_slot < reserved_blocks, ParameterBlockUnallocated) &&
-		         beamformer_push_data_base(data, data_size, g_beamformer_library_context.timeout_ms, parameter_slot);
-	}
-	return result;
-}
-
-b32
-beamformer_push_data_with_compute(void *data, u32 data_size, u32 image_plane_tag, u32 parameter_slot)
-{
-	b32 result = beamformer_push_data(data, data_size, parameter_slot) &&
-	             beamformer_start_compute(0, image_plane_tag, parameter_slot);
-	return result;
-}
-
-b32
-beamformer_push_parameters_at(BeamformerParameters *bp, u32 block)
-{
-	b32 result = check_shared_memory() && validate_parameters(bp);
-	if (result) {
-		result = parameter_block_region_upload(bp, sizeof(*bp), block,
-		                                       offsetof(BeamformerParameterBlock, parameters),
-		                                       g_beamformer_library_context.timeout_ms);
-		if (result) {
-			beamformed_shared_memory_dirty_flag(g_beamformer_library_context.bp, block,
-			                                    BeamformerParameterDirtyFlag_NotifyUI);
+	if (lib_error_check(pp->view_plane_tag < BeamformerViewPlaneTag_Count, InvalidImagePlane)) {
+		BeamformWork *work = try_push_work_queue();
+		if (work) {
+			BeamformerSharedMemory *sm = g_beamformer_library_context.bp;
+			b32 new_rf = g_beamformer_library_context.new_rf;
+			g_beamformer_library_context.new_rf = 0;
+			work->kind = new_rf ? BeamformerWorkKind_WaitThenCompute : BeamformerWorkKind_Compute;
+			memory_copy(&work->compute_context.parameters, pp, sizeof(*pp));
+			work->compute_context.parameter_register_index = (u32)(reg - sm->parameter_registers);
+			beamform_work_queue_push_commit(&sm->external_work_queue);
+			beamformer_flush_commands();
+			result = 1;
 		}
 	}
 	return result;
 }
 
-b32
-beamformer_push_parameters(BeamformerParameters *bp)
+BEAMFORMER_LIB_EXPORT b32
+beamformer_start_compute(const BeamformerPushParameters *pp, u32 register_index)
 {
-	b32 result = beamformer_push_parameters_at(bp, 0);
+	b32 result = 0;
+	if (check_shared_memory() &&
+	    lib_error_check(register_index < BeamformerParameterRegistersCount, InvalidParameterRegister))
+	{
+		BeamformerSharedMemory *sm = g_beamformer_library_context.bp;
+		result = beamformer_start_compute_base(pp, sm->parameter_registers + register_index);
+	}
 	return result;
 }
 
-b32
+BEAMFORMER_LIB_EXPORT b32
+beamformer_push_data_with_compute(const void *data,
+                                  const BeamformerDataDescriptor *raw_descriptor,
+                                  const BeamformerPushParameters *pp,
+                                  u32 register_index)
+{
+	b32 result = 0;
+	if (check_shared_memory() &&
+	    lib_error_check(register_index < BeamformerParameterRegistersCount, InvalidParameterRegister) &&
+	    beamformer_lib_validate_data_descriptor(*raw_descriptor))
+	{
+		BeamformerSharedMemory      *sm  = g_beamformer_library_context.bp;
+		BeamformerParameterRegister *reg = sm->parameter_registers + register_index;
+		u32 timeout_ms = g_beamformer_library_context.timeout_ms;
+		if (beamformer_push_data_base(data, sm, timeout_ms, raw_descriptor, &reg->data_description,
+		                              beamformer_parameter_register_persistent_data(sm, reg)))
+		{
+			result = beamformer_start_compute_base(pp, reg);
+		}
+	}
+	return result;
+}
+
+function void
+beamformer_parameter_set_from_simple(BeamformerParameterSet *set, BeamformerSimpleParameters *bp)
+{
+	set->data_kind           = bp->data_kind;
+	set->contrast_mode       = bp->contrast_mode;
+	set->sample_count        = bp->sample_count;
+	set->receive_event_count = bp->acquisition_count;
+	set->data_channel_count  = bp->channel_count;
+
+	set->transducer_channel_count[0] = bp->channel_count;
+	set->transducer_channel_count[1] = bp->channel_count;
+	set->transducer_tile_count[0] = 1;
+	set->transducer_tile_count[1] = 1;
+	set->transducer_element_pitch = bp->xdc_element_pitch;
+	set->output_points            = bp->output_points;
+	set->acquisition_kind         = bp->acquisition_kind;
+	set->decode_mode              = bp->decode_mode;
+	set->sampling_mode            = bp->sampling_mode;
+	set->sampling_frequency       = bp->sampling_frequency;
+	set->demodulation_frequency   = bp->demodulation_frequency;
+	set->decimation_rate          = bp->decimation_rate;
+	set->speed_of_sound           = bp->speed_of_sound;
+	set->time_offset              = bp->time_offset;
+	set->f_number                 = bp->f_number;
+	set->interpolation_mode       = bp->interpolation_mode;
+	set->readi_group_count        = bp->readi_group_count;
+	set->emission_parameters      = bp->emission_parameters;
+	set->input_filter             = bp->input_filter;
+	set->transducer_transforms    = &bp->xdc_transform;
+	set->sparse_elements          = (u16 *)bp->sparse_elements;
+	set->channel_mapping          = (u16 *)bp->channel_mapping;
+	set->transmit_receive_orientations = bp->transmit_receive_orientations;
+	set->focus_depths             = bp->focal_depths;
+	set->reconstruction_flags     = bp->reconstruction_flags;
+}
+
+function b32
 beamformer_push_simple_parameters_at(BeamformerSimpleParameters *bp, u32 block)
 {
 	b32 result = check_shared_memory();
 	if (result) {
-		alignas(64) v2 focal_vectors[countof(bp->steering_angles)];
-		for (u32 i = 0; i < countof(bp->steering_angles); i++)
-			focal_vectors[i] = (v2){{bp->steering_angles[i], bp->focal_depths[i]}};
+		BeamformerParameterSet set = {0};
+		beamformer_parameter_set_from_simple(&set, bp);
 
-		result &= beamformer_push_parameters_at((BeamformerParameters *)bp, block);
-		result &= beamformer_push_pipeline_at(bp->compute_stages, bp->compute_stages_count, (BeamformerDataKind)bp->data_kind, block);
-		result &= beamformer_push_channel_mapping_at(bp->channel_mapping, bp->channel_count, block);
-		result &= beamformer_push_focal_vectors_at((f32 *)focal_vectors, countof(focal_vectors), block);
-		result &= beamformer_push_transmit_receive_orientations_at(bp->transmit_receive_orientations,
-		                                                           bp->acquisition_count, block);
-
-		if (bp->acquisition_kind == BeamformerAcquisitionKind_UFORCES ||
-		    bp->acquisition_kind == BeamformerAcquisitionKind_UHERCULES)
-		{
-			result &= beamformer_push_sparse_elements_at(bp->sparse_elements, bp->acquisition_count, block);
+		f32 origin_offsets[countof(bp->focal_depths)];
+		if (bp->acquisition_kind == BeamformerAcquisitionKind_RCA_VLS) {
+			set.origin_offsets = origin_offsets;
+			for EachIndex(bp->acquisition_count, it) {
+				f32 depth = bp->focal_depths[it];
+				f32 angle = bp->steering_angles[it];
+				// TODO(rnp): sign?
+				origin_offsets[it] = depth * tan_f32(angle * PI / 180.f);
+			}
+		} else if (bp->acquisition_kind == BeamformerAcquisitionKind_RCA_TPW) {
+			set.tilting_angles = bp->steering_angles;
 		}
 
-		for (u32 stage = 0; stage < bp->compute_stages_count; stage++)
-			result &= beamformer_set_pipeline_stage_parameters_at(stage, bp->compute_stage_parameters[stage], block);
+		result = beamformer_push_parameter_register(&set, block);
 	}
 	return result;
 }
@@ -722,10 +1026,10 @@ beamformer_get_last_frames(void *out_data, u64 out_data_size, u32 count)
 		                                                         .size = out_data_size, .align = 64);
 	}
 
-	b32 result = lib_error_check(export.memory != 0, TransientSpaceOverflow) && count;
+	b32 result = lib_error_check(export.memory.v != 0, TransientSpaceOverflow) && count;
 	if (result)
 		result = beamformer_export(export, out_data, g_beamformer_library_context.timeout_ms);
-	if (export.memory)
+	if (export.memory.v)
 		beamformer_shared_memory_allocation_release(g_beamformer_library_context.bp, export.memory);
 
 	return result;
@@ -737,6 +1041,7 @@ beamformer_beamform_data(BeamformerSimpleParameters *bp, void *data, uint32_t da
 {
 	b32 result = beamformer_push_simple_parameters(bp);
 	if (result) {
+		BeamformerSharedMemory *sm = g_beamformer_library_context.bp;
 		beamformer_set_global_timeout(timeout_ms);
 
 		iv3 output_points = bp->output_points.xyz;
@@ -744,16 +1049,36 @@ beamformer_beamform_data(BeamformerSimpleParameters *bp, void *data, uint32_t da
 		output_points.E[1] = Max(1, output_points.E[1]);
 		output_points.E[2] = Max(1, output_points.E[2]);
 
-		b32 complex = 0;
-		for (u32 stage = 0; stage < bp->compute_stages_count; stage++) {
-			BeamformerShaderKind shader = (BeamformerShaderKind)bp->compute_stages[stage];
-			complex |= shader == BeamformerShaderKind_Demodulate || shader == BeamformerShaderKind_Hilbert;
-		}
+		b32 complex = (bp->reconstruction_flags & BeamformerReconstructionFlags_Demodulate) != 0;
 
 		u64 output_size = output_points.x * output_points.y * output_points.z * sizeof(f32);
 		if (complex) output_size *= 2;
 
-		result = beamformer_push_data_with_compute(data, data_size, 0, 0);
+		BeamformerParameterRegister *reg = sm->parameter_registers + 0;
+
+		BeamformerDataDescriptor raw_descriptor = {
+			.kind          = bp->data_kind,
+			.layout        = BeamformerDataLayout_RawBuffer,
+			.contrast_mode = bp->contrast_mode,
+			.dimensions.x  = bp->raw_data_dimensions.x,
+			.dimensions.y  = bp->raw_data_dimensions.y,
+			.dimensions.z  = 1,
+			.dimensions.w  = 1,
+		};
+
+		result = beamformer_push_data_base(data, sm, 0, &raw_descriptor, &reg->data_description,
+		                                   beamformer_parameter_register_persistent_data(sm, reg));
+		if (result) {
+			BeamformerPushParameters push = {
+				.focus_depth                  = bp->single_focus ? bp->focal_vector.y : bp->focal_depths[0],
+				.steering_angle               = bp->single_focus ? bp->focal_vector.x : bp->steering_angles[0],
+				.transmit_receive_orientation = bp->single_orientation ? bp->transmit_receive_orientation
+				                                                       : bp->transmit_receive_orientations[0],
+				.view_plane_tag               = 0,
+			};
+			memory_copy(&push.voxel_transform, &bp->das_voxel_transform, sizeof(push.voxel_transform));
+			result = beamformer_start_compute_base(&push, reg);
+		}
 
 		if (result && out_data)
 			result = beamformer_get_last_frames(out_data, output_size, 1);
@@ -771,7 +1096,7 @@ beamformer_compute_timings(BeamformerComputeStatsTable *output, i32 timeout_ms)
 		export.memory = beamformer_shared_memory_transient_alloc(g_beamformer_library_context.bp,
 		                                                         .size  = sizeof(BeamformerComputeStatsTable),
 		                                                         .align = alignof(BeamformerComputeStatsTable));
-		if (lib_error_check(export.memory != 0, TransientSpaceOverflow)) {
+		if (lib_error_check(export.memory.v != 0, TransientSpaceOverflow)) {
 			result = beamformer_export(export, output, timeout_ms);
 			beamformer_shared_memory_allocation_release(g_beamformer_library_context.bp, export.memory);
 		}

@@ -245,11 +245,6 @@ beamformer_init(BeamformerInput *input)
 		zero_struct(sm);
 
 		sm->version = BEAMFORMER_SHARED_MEMORY_VERSION;
-		sm->reserved_parameter_blocks = 1;
-		{
-			BeamformerParameterBlock *pb = beamformer_parameter_block(sm, 0);
-			zero_struct(pb);
-		}
 
 		sm->beamformed_frame_buffer_size = cs->backlog.buffer->size;
 
@@ -261,18 +256,19 @@ beamformer_init(BeamformerInput *input)
 		// TODO(rnp): re-enable hilbert support, with and without cuda
 		sm->capabilities.hilbert = 0;
 
-		sm->transient.offset     = AlignUpPowerOfTwo(sizeof(*sm) + BeamformerMaxParameterBlocks * sizeof(BeamformerParameterBlock),
-		                                             BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
+		sm->transient.offset     = AlignUpPowerOfTwo(sizeof(*sm), BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
 		sm->transient.page_count = DivRoundUp(ctx->shared_memory_size - sm->transient.offset,
 		                                      BEAMFORMER_SHARED_MEMORY_TRANSIENT_PAGE_SIZE);
 		sm->transient.first_free_page = 0;
 		BeamformerFreePageRun *pr = (void *)((u8 *)sm + sm->transient.offset);
 		pr->page_count = sm->transient.page_count;
-		pr->next_page = pr->prev_page = -1u;
+		pr->next_page = pr->prev_page = 0;
+
+		sm->persistent.first_free_page = -1u;
+		sm->persistent.page_count      = 0;
+		sm->persistent.offset          = ctx->shared_memory_size;
 	}
 
-	/* TODO(rnp): I'm not sure if its a good idea to pre-reserve a bunch of semaphores
-	 * on w32 but thats what we are doing for now */
 	#if OS_WINDOWS
 	{
 		Stream sb = arena_stream(memory);
