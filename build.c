@@ -124,7 +124,11 @@ global char *g_argv0;
 #else
   #define LINK_LIB(name)             "-l" name
   #define OBJECT(name)               name ".o"
-  #define OUTPUT_DLL(name)           "-fPIC", "-shared", "-o", name
+  #if OS_WINDOWS
+  	#define OUTPUT_DLL(name)           "-shared", "-o", name
+  #else
+  	#define OUTPUT_DLL(name)           "-fPIC", "-shared", "-o", name
+  #endif
   #define OUTPUT_LIB(name)           OUTPUT(name)
   #define OUTPUT_EXE(name)           "-o", name
   #define COMPILER_OUTPUT            "-o"
@@ -851,7 +855,7 @@ build_beamformer_main(Arena *arena)
 	CommandList c = {0};
 	cmd_beamformer_base(arena, &c);
 
-	cmd_append(arena, &c, OS_MAIN, OUTPUT_EXE("ogl"));
+	cmd_append(arena, &c, OS_MAIN, OUTPUT_EXE(is_w32 ? "ogl.exe" : "ogl"));
 	cmd_pdb(arena, &c, "ogl");
 	if (config.debug) {
 		if (!is_w32)  cmd_append(arena, &c, "-Wl,--export-dynamic", "-Wl,-rpath,.");
@@ -864,7 +868,7 @@ build_beamformer_main(Arena *arena)
 	// TODO(rnp): not sure how to do this with msvc. we don't want a runtime dependence on libc++
 	cmd_append(arena, &c, OUTPUT(OS_STATIC_LIB("glslang")), "-Wl,-Bstatic", "-lstdc++", "-Wl,-Bdynamic");
 
-	if (!is_msvc) cmd_append(arena, &c, "-lm");
+	if (is_unix)  cmd_append(arena, &c, "-lm");
 	if (is_unix)  cmd_append(arena, &c, "-lGL");
 
 	if (is_w32) {
