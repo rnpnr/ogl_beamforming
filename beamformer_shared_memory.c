@@ -19,7 +19,9 @@ typedef struct {
 	u32 first_page;
 	u32 page_count;
 
-	b32 release_requested;
+	b16 release_requested;
+	b16 multi_orientation;
+	u32 row_channel_count;
 
 	BeamformerDataDescriptor data_description;
 
@@ -28,6 +30,12 @@ typedef struct {
 	// reader gets a non-zero handle they are responsible for releasing it.
 	BeamformerSharedMemoryAllocationHandle transient_handle;
 } BeamformerParameterRegister;
+
+typedef struct {
+	u16 *channel_mapping;
+	u64 *row_receive_bitset;
+	u64  size;
+} BeamformerParameterRegisterData;
 
 typedef enum {
 	BeamformerSharedMemoryHandleKind_Nil,
@@ -381,5 +389,12 @@ beamformer_data_descriptor_for_compute_parameters(BeamformerComputeParameters *c
 	result.dimensions.E[BeamformerRFDimension_Channels] = cp->data_channel_count;
 	result.dimensions.E[BeamformerRFDimension_Events]   = cp->receive_event_count;
 	result.dimensions.E[BeamformerRFDimension_Samples]  = cp->sample_count;
+	return result;
+}
+
+function BeamformerRCAOrientation
+beamformer_receive_orientation(u8 transmit_receive_orientation)
+{
+	BeamformerRCAOrientation result = (BeamformerRCAOrientation)(transmit_receive_orientation & 0x0Fu);
 	return result;
 }

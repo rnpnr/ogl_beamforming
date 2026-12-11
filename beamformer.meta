@@ -234,35 +234,50 @@
 	[channel_mapping U16 0]
 }
 
-@Struct ComputeParameters
+@Table([name type elements]) ComputeParametersTable
 {
-	[emission_parameters      EmissionParameters   ]
-	[input_filter             FilterParameters     ]
+	[emission_parameters      EmissionParameters  1]
+	[input_filter             FilterParameters    1]
 
-	[output_points            SV4                  ]
+	[output_points            SV4                 1]
 
 	[transducer_channel_count U16                 2]
 	[transducer_tile_count    U16                 2]
-	[transducer_element_pitch V2                   ]
+	[transducer_element_pitch V2                  1]
 
-	[data_kind                DataKind             ]
-	[contrast_mode            ContrastMode         ]
-	[data_channel_count       U32                  ]
-	[receive_event_count      U32                  ]
-	[sample_count             U32                  ]
+	[data_kind                DataKind            1]
+	[contrast_mode            ContrastMode        1]
+	[data_channel_count       U32                 1]
+	[receive_event_count      U32                 1]
+	[sample_count             U32                 1]
 
-	[reconstruction_flags     ReconstructionFlags  ]
-	[acquisition_kind         AcquisitionKind      ]
-	[decode_mode              DecodeMode           ]
-	[sampling_mode            SamplingMode         ]
-	[sampling_frequency       F32                  ]
-	[demodulation_frequency   F32                  ]
-	[decimation_rate          U32                  ]
-	[speed_of_sound           F32                  ]
-	[time_offset              F32                  ]
-	[f_number                 F32                  ]
-	[interpolation_mode       InterpolationMode    ]
-	[readi_group_count        U32                  ]
+	[reconstruction_flags     ReconstructionFlags 1]
+	[acquisition_kind         AcquisitionKind     1]
+	[decode_mode              DecodeMode          1]
+	[sampling_mode            SamplingMode        1]
+	[sampling_frequency       F32                 1]
+	[demodulation_frequency   F32                 1]
+	[decimation_rate          U32                 1]
+	[speed_of_sound           F32                 1]
+	[time_offset              F32                 1]
+	[f_number                 F32                 1]
+	[interpolation_mode       InterpolationMode   1]
+	[readi_group_count        U32                 1]
+}
+
+// NOTE(rnp): only used for size information
+@Struct LibraryComputeParameters
+{
+	@Expand(ComputeParametersTable) [`$(name)` `$(type)` `$(elements)`]
+}
+
+@Struct ComputeParameters
+{
+	@Expand(ComputeParametersTable) [`$(name)` `$(type)` `$(elements)`]
+
+	// NOTE(rnp): extra library generated info
+	[row_receive_count U16]
+	[multi_orientation U16]
 }
 
 @Struct DynamicComputeParameters
@@ -272,11 +287,17 @@
 
 @Struct ParameterSet
 {
-	@Expand(ComputeParameters) [`$(name)` `$(type)` `$(elements)`]
+	@Expand(ComputeParametersTable) [`$(name)` `$(type)` `$(elements)`]
 	@Expand(DynamicLibraryParametersTable) [`$(name)` `$(type)` 0]
 }
 @Library @Struct ParameterSet
 @MATLAB  @Struct ParameterSet
+
+@Struct ParameterSetFlat
+{
+	@Expand(ComputeParameters)             [`$(name)` `$(type)` `$(elements)`]
+	@Expand(DynamicComputeParametersTable) [`$(name)_offset` U32 1]
+}
 
 @Emit
 {
@@ -297,12 +318,6 @@
 	`{`
 	@Expand(DynamicComputeParametersTable) `	if (f->$(name)_offset != -1u)$(|)dp->$(name)$(|)= (void *)(base + f->$(name)_offset);`
 	`}`
-}
-
-@Struct ParameterSetFlat
-{
-	@Expand(ComputeParameters)             [`$(name)` `$(type)` `$(elements)`]
-	@Expand(DynamicComputeParametersTable) [`$(name)_offset` U32 1]
 }
 
 @Struct PushParameters
@@ -550,7 +565,9 @@
 			[ChannelByteStride           U32]
 			[SampleCount                 S32]
 			[AcquisitionKind             U32]
-			[AcquisitionCount            U16]
+			[InterpolationMode           U16]
+			[RowReceiveCount             U16]
+			[ColumnReceiveCount          U16]
 			[ChunkChannelCount           U16]
 
 			// TODO(rnp): do we really need all of these?
@@ -559,9 +576,7 @@
 			[RowTileCount                U16]
 			[ColumnTileCount             U16]
 
-			[InterpolationMode           U16]
-
-			[ReadiGroupCount             U16]
+			[ReadiGroupCount             U32]
 
 			[SamplingFrequency           F32]
 			[SamplesPerWave              F32]

@@ -1,15 +1,5 @@
 /* See LICENSE for license details. */
 
-// TODO(rnp): lib updates and beamformer usage notes
-// VLS/TPW:
-// - need to sort based on receive orientation on data intern
-//   - AcquisitionCount[orientation]
-//   - orientation passed in through push constants
-//   - need to calculate channel offset push constant:
-//     channel_offset - (channel_offset >= ChannelCount[0] ? ChannelCount[0] : 0);
-//   - orientation push const set based on (channel_offset < ChannelCount[0])
-//   - sum of acquisition count in each orientation is still a fixed count
-
 #define BEAMFORMER_IMPORT static
 
 #ifndef BASE_PLATFORM_H
@@ -233,19 +223,6 @@ beamformer_shared_memory_make_handle(BeamformerSharedMemoryHandleKind kind, u64 
 {
 	static_assert(BeamformerSharedMemoryHandleKind_Count <= U16_MAX, "");
 	u64 result = ((u64)kind << 48ull) | (payload & 0x0000ffffffffffffull);
-	return result;
-}
-
-function u64
-beamformer_parameter_set_persistent_size(u32 channel_count, u32 event_count)
-{
-	BeamformerParameterSet *ps = 0;
-	u64 result = channel_count * sizeof(*ps->channel_mapping);
-	// TODO(rnp): event remap table size
-	if (0) {
-		static_assert(BeamformerMaxAcquisitionCount <= U16_MAX, "");
-		result += event_count * sizeof(u16);
-	}
 	return result;
 }
 
@@ -482,12 +459,29 @@ beamformer_shared_memory_transient_alloc_(BeamformerSharedMemory *sm, ArenaAlloc
 	return result;
 }
 
-function void *
-beamformer_parameter_register_persistent_data(BeamformerSharedMemory *sm, BeamformerParameterRegister *reg)
+// NOTE(rnp): this function is also used just to calculate the size.
+// In that case (caller knows) the returned pointers are invalid.
+function BeamformerParameterRegisterData
+beamformer_parameter_register_data(BeamformerSharedMemory *sm, const BeamformerParameterRegister *reg)
 {
 	const u64 page_size = BEAMFORMER_SHARED_MEMORY_PARAMETER_PAGE_SIZE;
-	u8   *base   = (u8 *)sm + sm->persistent.offset + (sm->persistent.page_count - 1) * page_size;
-	void *result = base - reg->first_page * page_size;
+	u8 *end  = (u8 *)sm + sm->persistent.offset + (sm->persistent.page_count - 1) * page_size;
+	u8 *base = end - reg->first_page * page_size;
+
+	BeamformerParameterRegisterData result = {0};
+	u64 events   = reg->data_description.dimensions.E[BeamformerRFDimension_Events];
+	u64 channels = reg->data_description.dimensions.E[BeamformerRFDimension_Channels];
+	u64 offset = 0;
+	result.channel_mapping = (void *)(base + offset);
+	offset += channels * sizeof(*result.channel_mapping);
+
+	if (reg->multi_orientation) {
+		offset = AlignUpPowerOfTwo(offset, 16);
+		result.row_receive_bitset = (void *)(base + offset);
+		offset += DivRoundUp(events, 64) * sizeof(u64);
+	}
+
+	result.size = offset;
 	return result;
 }
 
@@ -520,8 +514,8 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 	BeamformerParameterSetFlat sf[1] = {{beamformer_parameter_set_dynamic_field_init_literal}};
 
 	static_assert(offsetof(BeamformerParameterSetFlat, readi_group_count) + sizeof(sf->readi_group_count)
-	              == sizeof(BeamformerComputeParameters), "Hey Stinky!");
-	memory_copy(sf, ps, sizeof(BeamformerComputeParameters));
+	              == sizeof(BeamformerLibraryComputeParameters), "Hey Stinky!");
+	memory_copy(sf, ps, sizeof(BeamformerLibraryComputeParameters));
 
 	u32 offset = AlignUpPowerOfTwo(sizeof(BeamformerParameterSetFlat), 16);
 	sf->transducer_transforms_offset = offset;
@@ -551,17 +545,26 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 		}
 	}
 
-	// TODO(rnp): delete with above change
+	BeamformerParameterRegister *reg = sm->parameter_registers + register_index;
+	reg->multi_orientation = 0;
+
+	u32 row_receive_count = 0;
 	if (flags & BeamformerAcquisitionKindFlags_MultiOrientation) {
 		sf->transmit_receive_orientations_offset = AlignUpPowerOfTwo(offset, 16);
 		offset += events * sizeof(u8);
+
+		u8 first_orientation = ps->transmit_receive_orientations[0];
+		for EachIndex(events, it) {
+			u8 tx_rx = ps->transmit_receive_orientations[it];
+			if (tx_rx != first_orientation)
+				reg->multi_orientation = 1;
+			row_receive_count += beamformer_receive_orientation(tx_rx) == BeamformerRCAOrientation_Rows;
+		}
 	}
 
+	reg->data_description  = dd;
+	u64 persistent_bytes   = beamformer_parameter_register_data(sm, reg).size;
 
-	u64 persistent_bytes = beamformer_parameter_set_persistent_size(dd.dimensions.E[BeamformerRFDimension_Channels],
-	                                                                dd.dimensions.E[BeamformerRFDimension_Events]);
-
-	BeamformerParameterRegister *reg = sm->parameter_registers + register_index;
 	if (reg->page_count) {
 		beamformer_shared_memory_release_persistent_pages(sm, reg->first_page, reg->page_count);
 		reg->first_page = -1u;
@@ -582,24 +585,16 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 		reg->page_count = persistent_count;
 		reg->release_requested = 0;
 
-		reg->data_description = dd;
+		BeamformerParameterSetFlat *nf = beamformer_shared_memory_allocation_pointer(sm, transient_handle);
+		static_assert(sizeof(*sf) == sizeof(*nf), "");
+		memory_copy(nf, sf, sizeof(*nf));
 
-		////////////////////////////
-		// NOTE(rnp): persistent data
-		{
-			u8 *persistent_data = beamformer_parameter_register_persistent_data(sm, reg);
-			memory_copy(persistent_data, ps->channel_mapping, sizeof(*ps->channel_mapping) * dd.dimensions.E[BeamformerRFDimension_Channels]);
-
-			// NOTE(rnp): build acquisition table
-			// TODO(rnp): remap table for acquisitions. use below for storing focus and in push_data
-		}
+		nf->row_receive_count = row_receive_count;
+		nf->multi_orientation = reg->multi_orientation;
 
 		////////////////////////////
 		// NOTE(rnp): transient data
 		{
-			BeamformerParameterSetFlat *nf = beamformer_shared_memory_allocation_pointer(sm, transient_handle);
-			memory_copy(nf, sf, sizeof(*nf));
-
 			u32 events = dd.dimensions.E[BeamformerRFDimension_Events];
 			u32 transducer_tile_count = ps->transducer_tile_count[0] * ps->transducer_tile_count[1];
 
@@ -611,6 +606,52 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 			}
 
 			beamformer_parameter_set_flat_append_dynamic_data(nf, ps, events, transducer_tile_count, filter_length);
+		}
+
+		////////////////////////////
+		// NOTE(rnp): persistent data
+		{
+			BeamformerParameterRegisterData pd = beamformer_parameter_register_data(sm, reg);
+			memory_copy(pd.channel_mapping, ps->channel_mapping, sizeof(*ps->channel_mapping) * dd.dimensions.E[BeamformerRFDimension_Channels]);
+
+			static_assert(BeamformerRCAOrientation_Rows == 1 && BeamformerRCAOrientation_Columns == 2, "");
+			reg->row_channel_count = ps->transducer_channel_count[BeamformerRCAOrientation_Rows - 1];
+
+			// NOTE(rnp): build acquisition table
+			if (reg->multi_orientation) {
+				u32 events = dd.dimensions.E[BeamformerRFDimension_Events];
+
+				u32 bins = DivRoundUp(events, 64);
+				for EachIndex(events, event) {
+					u8  tx_rx = ps->transmit_receive_orientations[event];
+					b32 row   = beamformer_receive_orientation(tx_rx) == BeamformerRCAOrientation_Rows;
+					if (row) bitset_set(pd.row_receive_bitset, bins, event);
+					else     bitset_clear(pd.row_receive_bitset, bins, event);
+				}
+
+				b32 depths  = ps->focus_depths   != 0;
+				b32 angles  = ps->tilting_angles != 0;
+				b32 origins = ps->origin_offsets != 0;
+
+				BeamformerDynamicComputeParameters dp = {0};
+				BeamformerParameterSetFlat *fs = beamformer_shared_memory_allocation_pointer(sm, transient_handle);
+				beamformer_dynamic_compute_parameter_set_assign_pointers(&dp, fs, (u8 *)fs);
+
+				u32 running_row_count = 0, running_col_count = 0;
+				for EachIndex(events, event) {
+					u32 index;
+					if (bitset_bit(pd.row_receive_bitset, bins, event))
+						index = running_row_count++;
+					else
+						index = row_receive_count + running_col_count++;
+
+					if (angles)  dp.tilting_angles[index] = ps->tilting_angles[event];
+					if (depths)  dp.focus_depths[index]   = ps->focus_depths[event];
+					if (origins) dp.origin_offsets[index] = ps->origin_offsets[event];
+
+					dp.transmit_receive_orientations[index] = ps->transmit_receive_orientations[event];
+				}
+			}
 		}
 
 		BeamformerSharedMemoryAllocationHandle old_handle;
@@ -709,7 +750,7 @@ beamformer_clear_parameter_register(u32 register_index)
 }
 
 #define BEAMFORMER_REDUCE_A1S2_CONTRAST_FN(name) void name(void *restrict output_v, \
-                                                           void *restrict input_v, \
+                                                           const void *restrict input_v, \
                                                            u32 sample_count)
 typedef BEAMFORMER_REDUCE_A1S2_CONTRAST_FN(beamformer_reduce_a1s2_contrast_fn);
 
@@ -721,7 +762,7 @@ typedef BEAMFORMER_REDUCE_A1S2_CONTRAST_FN(beamformer_reduce_a1s2_contrast_fn);
 static_assert(BeamformerDataKind_Float16Complex == (BeamformerDataKind_Count - 1), "");
 
 #define X(type, ...) \
-function BEAMFORMER_REDUCE_A1S2_CONTRAST_FN(beamformer_reduce_a1s2_contrast_##type) \
+function no_inline BEAMFORMER_REDUCE_A1S2_CONTRAST_FN(beamformer_reduce_a1s2_contrast_##type) \
 { \
 	type *input_a = (type *)input_v + 0 * sample_count; \
 	type *input_b = (type *)input_v + 1 * sample_count; \
@@ -732,6 +773,94 @@ function BEAMFORMER_REDUCE_A1S2_CONTRAST_FN(beamformer_reduce_a1s2_contrast_##ty
 }
 BEAMFORMER_REDUCE_A1S2_CONTRAST_LIST
 #undef X
+
+typedef struct {
+	void *restrict       output;
+	const void *restrict input;
+	u32                  out_channel_byte_stride;
+	u32                  in_channel_byte_stride;
+	u32                  out_event_byte_stride;
+	u32                  in_event_byte_stride;
+	u32                  channel_count;
+	u32                  event_count;
+	u32                  row_channel_count;
+	const u16  *restrict channel_mapping;
+	const u64  *restrict row_receive_bitset;
+} BeamformerPushDataInfo;
+
+function no_inline void
+beamformer_push_data_a1s2(BeamformerPushDataInfo info, u32 flat_sample_count, BeamformerDataKind data_kind)
+{
+	read_only u8 reduce_a1s2_index_map[] = {
+		[BeamformerDataKind_Int16]          = 0,
+		[BeamformerDataKind_Int16Complex]   = 0,
+		[BeamformerDataKind_Float32]        = 1,
+		[BeamformerDataKind_Float32Complex] = 1,
+		[BeamformerDataKind_Float16]        = 2,
+		[BeamformerDataKind_Float16Complex] = 2,
+	};
+	static_assert(BeamformerDataKind_Float16Complex == (BeamformerDataKind_Count - 1), "");
+
+	local_persist beamformer_reduce_a1s2_contrast_fn *reduce_a1s2_fn_table[] = {
+		#define X(type, ...) beamformer_reduce_a1s2_contrast_##type,
+		BEAMFORMER_REDUCE_A1S2_CONTRAST_LIST
+		#undef X
+	};
+	beamformer_reduce_a1s2_contrast_fn *reduce = reduce_a1s2_fn_table[reduce_a1s2_index_map[data_kind]];
+
+	u64 bins = DivRoundUp(info.event_count, 64);
+
+	for EachIndex(info.channel_count, channel) {
+		u32 out_off = info.out_channel_byte_stride * channel;
+		u32 in_off  = info.in_channel_byte_stride  * info.channel_mapping[channel];
+
+		b32 channel_is_row      = channel < info.row_channel_count;
+		u32 running_event_count = 0;
+		for EachIndex(info.event_count, event) {
+			if (!info.row_receive_bitset || bitset_bit(info.row_receive_bitset, bins, event) == channel_is_row) {
+				u32 out_event = running_event_count++;
+				void *out = (u8 *)info.output + out_off + info.out_event_byte_stride * out_event;
+				void *in  = (u8 *)info.input  + in_off  + info.in_event_byte_stride  * event;
+				reduce(out, in, flat_sample_count);
+			}
+		}
+	}
+}
+
+function no_inline void
+beamformer_push_data_remap_events(BeamformerPushDataInfo info)
+{
+	u32 bins = DivRoundUp(info.event_count, 64);
+	// NOTE(rnp): in/out event strides are the same in this case
+	u32 event_byte_stride = info.in_event_byte_stride;
+
+	for EachIndex(info.channel_count, channel) {
+		u8 *out_channel_data = (u8 *)info.output + info.out_channel_byte_stride * channel;
+		u8 *in_channel_data  = (u8 *)info.input  + info.in_channel_byte_stride  * info.channel_mapping[channel];
+
+		b32 channel_is_row      = channel < info.row_channel_count;
+		u32 running_event_count = 0;
+		for EachIndex(info.event_count, event) {
+			// NOTE(rnp): when these don't match the data is all 0 and we skip
+			if (bitset_bit(info.row_receive_bitset, bins, event) == channel_is_row) {
+				u32 out_event = running_event_count++;
+				u32 out_off   = event_byte_stride * out_event;
+				u32 in_off    = event_byte_stride * event;
+				memory_copy(out_channel_data + out_off, in_channel_data + in_off, event_byte_stride);
+			}
+		}
+	}
+}
+
+function no_inline void
+beamformer_push_data_simple(BeamformerPushDataInfo info)
+{
+	for EachIndex(info.channel_count, channel) {
+		u32 out_off = info.out_channel_byte_stride * channel;
+		u32 in_off  = info.in_channel_byte_stride  * info.channel_mapping[channel];
+		memory_copy((u8 *)info.output + out_off, (u8 *)info.input + in_off, info.out_channel_byte_stride);
+	}
+}
 
 function u64
 beamformer_data_descriptor_byte_size(BeamformerDataDescriptor dd)
@@ -750,11 +879,12 @@ beamformer_data_descriptor_byte_size(BeamformerDataDescriptor dd)
 function b32
 beamformer_push_data_base(const void *data, BeamformerSharedMemory *sm, i32 timeout_ms,
                           const BeamformerDataDescriptor *raw_description,
-                          const BeamformerDataDescriptor *flat_description,
-                          const u16 *channel_mapping)
+                          const BeamformerParameterRegister *reg)
 {
 	b32 result = 0;
 	BeamformerDataKind data_kind = raw_description->kind;
+
+	const BeamformerDataDescriptor *flat_description = &reg->data_description;
 
 	u64 max_rf_size = sm->capabilities.max_rf_data_size;
 	u64 rf_size     = beamformer_data_descriptor_byte_size(*flat_description);
@@ -775,50 +905,35 @@ beamformer_push_data_base(const void *data, BeamformerSharedMemory *sm, i32 time
 		    lib_error_check(rf_size <= max_rf_size, RFDataSizeOverflow) &&
 		    lib_error_check(data_size_check, DataSizeMismatch))
 		{
-			u32 out_channel_stride = sample_count * event_count   * beamformer_data_kind_byte_size[data_kind];
-			u32 in_channel_stride  = raw_description->dimensions.x * beamformer_data_kind_byte_size[data_kind];
+			BeamformerParameterRegisterData pd = beamformer_parameter_register_data(sm, reg);
+			BeamformerPushDataInfo info = {
+				.output                  = beamformer_shared_memory_allocation_pointer(sm, rf_handle),
+				.input                   = data,
+				.out_channel_byte_stride = sample_count * event_count    * beamformer_data_kind_byte_size[data_kind],
+				.in_channel_byte_stride  = raw_description->dimensions.x * beamformer_data_kind_byte_size[data_kind],
+				.out_event_byte_stride   = sample_count                  * beamformer_data_kind_byte_size[data_kind],
+				.in_event_byte_stride    = sample_count * beamformer_contrast_mode_samples[raw_description->contrast_mode]
+				                                                         * beamformer_data_kind_byte_size[data_kind],
+				.channel_count           = channel_count,
+				.event_count             = event_count,
+				.row_channel_count       = reg->row_channel_count,
+				.channel_mapping         = pd.channel_mapping,
+				.row_receive_bitset      = pd.row_receive_bitset,
+			};
 
-			u8 *base = beamformer_shared_memory_allocation_pointer(sm, rf_handle);
-			for (u32 channel = 0; channel < channel_count; channel++) {
-				u32 out_off = out_channel_stride * channel;
-				u32 in_off  = in_channel_stride  * channel_mapping[channel];
-
-				u8 *memory = base + out_off;
-				switch (raw_description->contrast_mode) {
-				default:{
-					/* NOTE(rnp): non temporal copy would be better, but we can't ensure
-					 * 64 byte boundaries. */
-					memory_copy(memory, (u8 *)data + in_off, out_channel_stride);
-				}break;
-
-				case BeamformerContrastMode_A1S2:{
-					read_only u8 reduce_a1s2_index_map[] = {
-						[BeamformerDataKind_Int16]          = 0,
-						[BeamformerDataKind_Int16Complex]   = 0,
-						[BeamformerDataKind_Float32]        = 1,
-						[BeamformerDataKind_Float32Complex] = 1,
-						[BeamformerDataKind_Float16]        = 2,
-						[BeamformerDataKind_Float16Complex] = 2,
-					};
-					static_assert(BeamformerDataKind_Float16Complex == (BeamformerDataKind_Count - 1), "");
-
-					local_persist beamformer_reduce_a1s2_contrast_fn *reduce_a1s2_fn_table[] = {
-						#define X(type, ...) beamformer_reduce_a1s2_contrast_##type,
-						BEAMFORMER_REDUCE_A1S2_CONTRAST_LIST
-						#undef X
-					};
-					beamformer_reduce_a1s2_contrast_fn *reduce = reduce_a1s2_fn_table[reduce_a1s2_index_map[data_kind]];
-
-					u32 flat_sample_count = sample_count * beamformer_data_kind_element_count[data_kind];
-					u32 event_stride      = sample_count * beamformer_data_kind_byte_size[data_kind];
-					u32 in_stride         = event_stride * beamformer_contrast_mode_samples[raw_description->contrast_mode];
-					for (u32 event = 0; event < event_count; event++) {
-						void *out = memory + event * event_stride;
-						void *in  = (u8 *)data + in_off + in_stride * event;
-						reduce(out, in, flat_sample_count);
-					}
-				}break;
+			switch (raw_description->contrast_mode) {
+			default:{
+				if (pd.row_receive_bitset) {
+					beamformer_push_data_remap_events(info);
+				} else {
+					beamformer_push_data_simple(info);
 				}
+			}break;
+
+			case BeamformerContrastMode_A1S2:{
+				u32 flat_sample_count = sample_count * beamformer_data_kind_element_count[data_kind];
+				beamformer_push_data_a1s2(info, flat_sample_count, data_kind);
+			}break;
 			}
 
 			BeamformerSharedMemoryAllocationHandle old_handle;
@@ -848,8 +963,7 @@ beamformer_push_data(const void *data, const BeamformerDataDescriptor *raw_descr
 		    beamformer_lib_validate_data_descriptor(*raw_descriptor))
 		{
 			BeamformerParameterRegister *reg = sm->parameter_registers + register_index;
-			result = beamformer_push_data_base(data, sm, timeout_ms, raw_descriptor, &reg->data_description,
-			                                   beamformer_parameter_register_persistent_data(sm, reg));
+			result = beamformer_push_data_base(data, sm, timeout_ms, raw_descriptor, reg);
 		}
 	}
 	return result;
@@ -903,11 +1017,8 @@ beamformer_push_data_with_compute(const void *data,
 		BeamformerSharedMemory      *sm  = g_beamformer_library_context.bp;
 		BeamformerParameterRegister *reg = sm->parameter_registers + register_index;
 		u32 timeout_ms = g_beamformer_library_context.timeout_ms;
-		if (beamformer_push_data_base(data, sm, timeout_ms, raw_descriptor, &reg->data_description,
-		                              beamformer_parameter_register_persistent_data(sm, reg)))
-		{
+		if (beamformer_push_data_base(data, sm, timeout_ms, raw_descriptor, reg))
 			result = beamformer_start_compute_base(pp, reg);
-		}
 	}
 	return result;
 }
@@ -1066,8 +1177,7 @@ beamformer_beamform_data(BeamformerSimpleParameters *bp, void *data, uint32_t da
 			.dimensions.w  = 1,
 		};
 
-		result = beamformer_push_data_base(data, sm, 0, &raw_descriptor, &reg->data_description,
-		                                   beamformer_parameter_register_persistent_data(sm, reg));
+		result = beamformer_push_data_base(data, sm, 0, &raw_descriptor, reg);
 		if (result) {
 			BeamformerPushParameters push = {
 				.focus_depth                  = bp->single_focus ? bp->focal_vector.y : bp->focal_depths[0],
