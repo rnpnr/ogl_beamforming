@@ -459,14 +459,6 @@ beamformer_shared_memory_transient_alloc_(BeamformerSharedMemory *sm, ArenaAlloc
 	return result;
 }
 
-function BeamformerRCAOrientation
-beamformer_receive_orientation(u8 transmit_receive_orientation)
-{
-	BeamformerRCAOrientation result = (BeamformerRCAOrientation)(transmit_receive_orientation & 0x0Fu);
-	return result;
-}
-
-
 // NOTE(rnp): this function is also used just to calculate the size.
 // In that case (caller knows) the returned pointers are invalid.
 function BeamformerParameterRegisterData
@@ -522,8 +514,8 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 	BeamformerParameterSetFlat sf[1] = {{beamformer_parameter_set_dynamic_field_init_literal}};
 
 	static_assert(offsetof(BeamformerParameterSetFlat, readi_group_count) + sizeof(sf->readi_group_count)
-	              == sizeof(BeamformerComputeParameters), "Hey Stinky!");
-	memory_copy(sf, ps, sizeof(BeamformerComputeParameters));
+	              == sizeof(BeamformerLibraryComputeParameters), "Hey Stinky!");
+	memory_copy(sf, ps, sizeof(BeamformerLibraryComputeParameters));
 
 	u32 offset = AlignUpPowerOfTwo(sizeof(BeamformerParameterSetFlat), 16);
 	sf->transducer_transforms_offset = offset;
@@ -556,16 +548,17 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 	BeamformerParameterRegister *reg = sm->parameter_registers + register_index;
 	reg->multi_orientation = 0;
 
+	u32 row_receive_count = 0;
 	if (flags & BeamformerAcquisitionKindFlags_MultiOrientation) {
 		sf->transmit_receive_orientations_offset = AlignUpPowerOfTwo(offset, 16);
 		offset += events * sizeof(u8);
 
 		u8 first_orientation = ps->transmit_receive_orientations[0];
 		for EachIndex(events, it) {
-			if (ps->transmit_receive_orientations[it] != first_orientation) {
+			u8 tx_rx = ps->transmit_receive_orientations[it];
+			if (tx_rx != first_orientation)
 				reg->multi_orientation = 1;
-				break;
-			}
+			row_receive_count += beamformer_receive_orientation(tx_rx) == BeamformerRCAOrientation_Rows;
 		}
 	}
 
@@ -592,13 +585,16 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 		reg->page_count = persistent_count;
 		reg->release_requested = 0;
 
+		BeamformerParameterSetFlat *nf = beamformer_shared_memory_allocation_pointer(sm, transient_handle);
+		static_assert(sizeof(*sf) == sizeof(*nf), "");
+		memory_copy(nf, sf, sizeof(*nf));
+
+		nf->row_receive_count = row_receive_count;
+		nf->multi_orientation = reg->multi_orientation;
+
 		////////////////////////////
 		// NOTE(rnp): transient data
 		{
-			BeamformerParameterSetFlat *nf = beamformer_shared_memory_allocation_pointer(sm, transient_handle);
-			static_assert(sizeof(*sf) == sizeof(*nf), "");
-			memory_copy(nf, sf, sizeof(*nf));
-
 			u32 events = dd.dimensions.E[BeamformerRFDimension_Events];
 			u32 transducer_tile_count = ps->transducer_tile_count[0] * ps->transducer_tile_count[1];
 
@@ -626,17 +622,12 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 				u32 events = dd.dimensions.E[BeamformerRFDimension_Events];
 
 				u32 bins = DivRoundUp(events, 64);
-				u32 row_receive_count = 0;
 				for EachIndex(events, event) {
 					u8  tx_rx = ps->transmit_receive_orientations[event];
 					b32 row   = beamformer_receive_orientation(tx_rx) == BeamformerRCAOrientation_Rows;
 					if (row) bitset_set(pd.row_receive_bitset, bins, event);
 					else     bitset_clear(pd.row_receive_bitset, bins, event);
-					row_receive_count += row;
 				}
-
-				BeamformerParameterSetFlat *nf = beamformer_shared_memory_allocation_pointer(sm, transient_handle);
-				nf->row_receive_count = row_receive_count;
 
 				b32 depths  = ps->focus_depths   != 0;
 				b32 angles  = ps->tilting_angles != 0;

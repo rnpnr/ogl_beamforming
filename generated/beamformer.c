@@ -400,6 +400,34 @@ typedef struct {
 	f32                           f_number;
 	BeamformerInterpolationMode   interpolation_mode;
 	u32                           readi_group_count;
+} BeamformerLibraryComputeParameters;
+
+typedef struct {
+	BeamformerEmissionParameters  emission_parameters;
+	BeamformerFilterParameters    input_filter;
+	iv4                           output_points;
+	u16                           transducer_channel_count[2];
+	u16                           transducer_tile_count[2];
+	v2                            transducer_element_pitch;
+	BeamformerDataKind            data_kind;
+	BeamformerContrastMode        contrast_mode;
+	u32                           data_channel_count;
+	u32                           receive_event_count;
+	u32                           sample_count;
+	BeamformerReconstructionFlags reconstruction_flags;
+	BeamformerAcquisitionKind     acquisition_kind;
+	BeamformerDecodeMode          decode_mode;
+	BeamformerSamplingMode        sampling_mode;
+	f32                           sampling_frequency;
+	f32                           demodulation_frequency;
+	u32                           decimation_rate;
+	f32                           speed_of_sound;
+	f32                           time_offset;
+	f32                           f_number;
+	BeamformerInterpolationMode   interpolation_mode;
+	u32                           readi_group_count;
+	u16                           row_receive_count;
+	u16                           multi_orientation;
 } BeamformerComputeParameters;
 
 typedef struct {
@@ -470,6 +498,8 @@ typedef struct {
 	f32                           f_number;
 	BeamformerInterpolationMode   interpolation_mode;
 	u32                           readi_group_count;
+	u16                           row_receive_count;
+	u16                           multi_orientation;
 	u32                           transducer_transforms_offset;
 	u32                           sparse_elements_offset;
 	u32                           focus_depths_offset;
@@ -477,7 +507,6 @@ typedef struct {
 	u32                           origin_offsets_offset;
 	u32                           transmit_receive_orientations_offset;
 	u32                           input_filter_generic_weights_offset;
-	u32                           row_receive_count;
 } BeamformerParameterSetFlat;
 
 typedef struct {

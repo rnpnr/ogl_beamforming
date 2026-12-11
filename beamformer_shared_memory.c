@@ -391,3 +391,10 @@ beamformer_data_descriptor_for_compute_parameters(BeamformerComputeParameters *c
 	result.dimensions.E[BeamformerRFDimension_Samples]  = cp->sample_count;
 	return result;
 }
+
+function BeamformerRCAOrientation
+beamformer_receive_orientation(u8 transmit_receive_orientation)
+{
+	BeamformerRCAOrientation result = (BeamformerRCAOrientation)(transmit_receive_orientation & 0x0Fu);
+	return result;
+}

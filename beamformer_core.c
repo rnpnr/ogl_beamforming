@@ -339,7 +339,6 @@ beamformer_compute_plan_intern_parameter_set(BeamformerComputePlan *cp, Beamform
 	memory_copy(&cp->compute_parameters, fs, sizeof(cp->compute_parameters));
 
 	cp->compute_parameters.output_points.xyz = das_valid_points(fs->output_points.xyz);
-	cp->row_receive_count = fs->row_receive_count;
 
 	arena_pop_to(cp->arena, cp->arena_pop_point);
 	zero_struct(dp);
@@ -951,8 +950,8 @@ beamformer_compute_plan_commit(BeamformerComputePlan *cp, Arena *scratch)
 
 				// NOTE(rnp): the split between these is only relevant when the acquisition kind
 				// may use multi orienetation, otherwise they are just summed.
-				db->RowReceiveCount       = cp->row_receive_count;
-				db->ColumnReceiveCount    = node->rf_dimensions.E[BeamformerRFDimension_Events] - cp->row_receive_count;
+				db->RowReceiveCount       = params->row_receive_count;
+				db->ColumnReceiveCount    = node->rf_dimensions.E[BeamformerRFDimension_Events] - params->row_receive_count;
 
 				db->InterpolationMode     = params->interpolation_mode;
 				db->ReadiGroupCount       = params->readi_group_count;
@@ -1343,9 +1342,15 @@ do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame
 		u64 flags = beamformer_acquisition_kind_flags[frame->acquisition_kind];
 		if (flags & BeamformerAcquisitionKindFlags_MultiSteering) {
 			u32 row_channels = cp->compute_parameters.transducer_channel_count[BeamformerRCAOrientation_Rows - 1];
-			b32 rx_rows      = cp->row_receive_count > 0 && channel_offset < row_channels;
-			pc.tx_rx_orientation = beamformer_pack_tx_rx_orientation(0, rx_rows ? BeamformerRCAOrientation_Rows : BeamformerRCAOrientation_Columns);
-			if (!rx_rows) pc.channel_offset -= row_channels;
+			b32 rx_rows      = channel_offset < row_channels;
+
+			if (cp->compute_parameters.multi_orientation && !rx_rows)
+				pc.channel_offset -= row_channels;
+
+			BeamformerRCAOrientation rca = rx_rows ? BeamformerRCAOrientation_Rows : BeamformerRCAOrientation_Columns;
+			if (!cp->compute_parameters.multi_orientation)
+				rca = beamformer_receive_orientation(cp->dynamic_parameters.transmit_receive_orientations[0]);
+			pc.tx_rx_orientation = beamformer_pack_tx_rx_orientation(0, rca);
 		}
 
 		gpu_command_push_constants(cmd, 0, sizeof(pc), &pc);
