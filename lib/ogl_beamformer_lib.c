@@ -553,15 +553,23 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 		}
 	}
 
+	BeamformerParameterRegister *reg = sm->parameter_registers + register_index;
+	reg->multi_orientation = 0;
+
 	if (flags & BeamformerAcquisitionKindFlags_MultiOrientation) {
 		sf->transmit_receive_orientations_offset = AlignUpPowerOfTwo(offset, 16);
 		offset += events * sizeof(u8);
+
+		u8 first_orientation = ps->transmit_receive_orientations[0];
+		for EachIndex(events, it) {
+			if (ps->transmit_receive_orientations[it] != first_orientation) {
+				reg->multi_orientation = 1;
+				break;
+			}
+		}
 	}
 
-	BeamformerParameterRegister *reg = sm->parameter_registers + register_index;
-
 	reg->data_description  = dd;
-	reg->multi_orientation = (beamformer_acquisition_kind_flags[sf->acquisition_kind] & BeamformerAcquisitionKindFlags_MultiOrientation) != 0;
 	u64 persistent_bytes   = beamformer_parameter_register_data(sm, reg).size;
 
 	if (reg->page_count) {
@@ -588,6 +596,7 @@ beamformer_parameter_set_try_commit(BeamformerParameterSet *ps, u32 register_ind
 		// NOTE(rnp): transient data
 		{
 			BeamformerParameterSetFlat *nf = beamformer_shared_memory_allocation_pointer(sm, transient_handle);
+			static_assert(sizeof(*sf) == sizeof(*nf), "");
 			memory_copy(nf, sf, sizeof(*nf));
 
 			u32 events = dd.dimensions.E[BeamformerRFDimension_Events];

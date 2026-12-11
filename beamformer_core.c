@@ -1343,7 +1343,7 @@ do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame
 		u64 flags = beamformer_acquisition_kind_flags[frame->acquisition_kind];
 		if (flags & BeamformerAcquisitionKindFlags_MultiSteering) {
 			u32 row_channels = cp->compute_parameters.transducer_channel_count[BeamformerRCAOrientation_Rows - 1];
-			b32 rx_rows      = channel_offset < row_channels;
+			b32 rx_rows      = cp->row_receive_count > 0 && channel_offset < row_channels;
 			pc.tx_rx_orientation = beamformer_pack_tx_rx_orientation(0, rx_rows ? BeamformerRCAOrientation_Rows : BeamformerRCAOrientation_Columns);
 			if (!rx_rows) pc.channel_offset -= row_channels;
 		}
