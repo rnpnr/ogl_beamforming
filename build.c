@@ -760,6 +760,7 @@ build_raylib(Arena *a)
 		if (is_unix) cmd_append(a, &cc, "-D_GLFW_X11");
 		cmd_append(a, &cc, "-DPLATFORM_DESKTOP_GLFW");
 		if (!is_msvc) cmd_append(a, &cc, "-Wno-unused-but-set-variable");
+		if (is_w32 && is_clang && !is_mingw) cmd_append(a, &cc, "-D_CRT_SECURE_NO_WARNINGS");
 		cmd_append(a, &cc, "-Iexternal/include", "-Iexternal/raylib/src", "-Iexternal/raylib/src/external/glfw/include");
 		#define RAYLIB_SOURCES \
 			X(rglfw)     \
