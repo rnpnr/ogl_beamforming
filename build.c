@@ -876,7 +876,8 @@ build_beamformer_main(Arena *arena)
 		cmd_append(arena, &c, OUTPUT(OS_STATIC_LIB("raylib")));
 	}
 	// TODO(rnp): not sure how to do this with msvc. we don't want a runtime dependence on libc++
-	cmd_append(arena, &c, OUTPUT(OS_STATIC_LIB("glslang")), "-Wl,-Bstatic", "-lstdc++", "-Wl,-Bdynamic");
+	cmd_append(arena, &c, OUTPUT(OS_STATIC_LIB("glslang")));
+	if (!(is_w32 && is_clang && !is_mingw)) cmd_append(arena, &c, "-Wl,-Bstatic", "-lstdc++", "-Wl,-Bdynamic");
 
 	if (is_unix)  cmd_append(arena, &c, "-lm");
 	if (is_unix)  cmd_append(arena, &c, "-lGL");
