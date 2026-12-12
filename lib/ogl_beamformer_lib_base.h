@@ -37,6 +37,8 @@ typedef enum {BEAMFORMER_LIB_ERRORS} BeamformerLibErrorKind;
 
 BEAMFORMER_LIB_EXPORT uint32_t beamformer_get_api_version(void);
 
+BEAMFORMER_LIB_EXPORT uint32_t beamformer_check_shared_memory_region(void);
+
 BEAMFORMER_LIB_EXPORT BeamformerLibErrorKind beamformer_get_last_error(void);
 BEAMFORMER_LIB_EXPORT const char *beamformer_get_last_error_string(void);
 BEAMFORMER_LIB_EXPORT const char *beamformer_error_string(BeamformerLibErrorKind kind);

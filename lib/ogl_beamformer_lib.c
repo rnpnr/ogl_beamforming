@@ -228,6 +228,12 @@ beamformer_get_last_error_string(void)
 	return beamformer_error_string(beamformer_get_last_error());
 }
 
+BEAMFORMER_LIB_EXPORT u32
+beamformer_check_shared_memory_region(void)
+{
+	return check_shared_memory();
+}
+
 function u64
 beamformer_shared_memory_make_handle(BeamformerSharedMemoryHandleKind kind, u64 payload)
 {
