@@ -64,6 +64,11 @@ global char *g_argv0;
 #define is_clang   COMPILER_CLANG
 #define is_gcc     COMPILER_GCC
 #define is_msvc    COMPILER_MSVC
+#ifdef __MINGW32__
+  #define is_mingw 1
+#else
+  #define is_mingw 0
+#endif
 
 #if OS_LINUX
 
@@ -568,7 +573,7 @@ cmd_base(Arena *a, CommandList *c, b32 cpp, b32 debug)
 
 	if (!is_msvc) cmd_append(a, c, "-fms-extensions");
 
-	if (debug && is_unix) cmd_append(a, c, "-gdwarf-4");
+	if (debug && (is_unix || is_mingw)) cmd_append(a, c, "-gdwarf-4");
 
 	/* NOTE(rnp): need to avoid w32-gcc for ci */
 	b32 sanitize = use_sanitization();
@@ -657,7 +662,7 @@ parse_config(i32 argc, char *argv[])
 function void
 cmd_pdb(Arena *a, CommandList *cmd, char *name)
 {
-	if (is_w32 && is_clang) {
+	if (is_w32 && is_clang && !is_mingw) {
 		Stream sb = arena_stream(a);
 		stream_append_str8s(&sb, str8("-Wl,/pdb:"), str8_from_c_str(name), str8(".pdb"));
 		char *pdb = (char *)arena_stream_commit_zero(a, &sb).data;
@@ -877,7 +882,7 @@ build_beamformer_main(Arena *arena)
 	if (is_w32) {
 		cmd_append(arena, &c, LINK_LIB("user32"), LINK_LIB("shell32"), LINK_LIB("gdi32"),
 		           LINK_LIB("opengl32"), LINK_LIB("winmm"), LINK_LIB("Synchronization"));
-		if (is_clang) cmd_append(arena, &c, "-Wl,/implib:" OUTPUT(OS_STATIC_LIB("main")));
+		if (is_clang && !is_mingw) cmd_append(arena, &c, "-Wl,/implib:" OUTPUT(OS_STATIC_LIB("main")));
 		else if (!is_msvc) cmd_append(arena, &c, "-Wl,--out-implib," OUTPUT(OS_STATIC_LIB("main")));
 	}
 
