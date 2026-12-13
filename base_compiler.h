@@ -20,6 +20,12 @@
   #error Unsupported Compiler
 #endif
 
+#if defined(_MSC_VER)
+  #define ABI_MSVC 1
+#else
+  #define ABI_MSVC 0
+#endif
+
 #if COMPILER_MSVC
   #if defined(_M_AMD64)
     #define ARCH_X64   1
