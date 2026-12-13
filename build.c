@@ -57,13 +57,14 @@ global char *g_argv0;
   #endif
 #endif
 
-#define is_aarch64 ARCH_ARM64
-#define is_amd64   ARCH_X64
-#define is_unix    OS_LINUX
-#define is_w32     OS_WINDOWS
-#define is_clang   COMPILER_CLANG
-#define is_gcc     COMPILER_GCC
-#define is_msvc    COMPILER_MSVC
+#define is_aarch64  ARCH_ARM64
+#define is_amd64    ARCH_X64
+#define is_unix     OS_LINUX
+#define is_w32      OS_WINDOWS
+#define is_clang    COMPILER_CLANG
+#define is_gcc      COMPILER_GCC
+#define is_msvc     COMPILER_MSVC
+#define is_abi_msvc ABI_MSVC
 #ifdef __MINGW32__
   #define is_mingw 1
 #else
@@ -848,6 +849,7 @@ function void
 cmd_beamformer_base(Arena *a, CommandList *c)
 {
 	cmd_base(a, c, 0, config.debug);
+	if (is_clang && is_abi_msvc) cmd_append(a, c, "-std=c23");
 	cmd_append(a, c, "-Iexternal/include");
 	cmd_append(a, c, EXTRA_FLAGS);
 	cmd_append(a, c, config.bake_shaders? "-DBakeShaders=1" : "-DBakeShaders=0");

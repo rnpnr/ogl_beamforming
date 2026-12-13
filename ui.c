@@ -77,7 +77,18 @@ read_only v4 g_colour_palette[] = {
 #define LISTING_LINE_PAD    6.0f
 #define TITLE_BAR_PAD       6.0f
 
-typedef enum {
+#if COMPILER_MSVC
+
+/* NOTE(DD): MSVC's C compiler does not yet support fixed-underlying-type enums. */
+#error MSVC does not support enums which are larger than 32 bits
+
+#else
+
+typedef enum
+#if ABI_MSVC
+	: u64
+#endif
+{
 	UINodeFlag_MouseClickable            = 1ull << 0,
 	UINodeFlag_KeyboardClickable         = 1ull << 1,
 	UINodeFlag_DropSite                  = 1ull << 2,
@@ -129,6 +140,7 @@ typedef enum {
 	UINodeFlag_DisableFocusEffects = UINodeFlag_DisableFocusBorder|UINodeFlag_DisableFocusOverlay,
 	UINodeFlag_ViewScroll          = UINodeFlag_ViewScrollX|UINodeFlag_ViewScrollY,
 } UINodeFlags;
+#endif
 
 typedef struct UINodeFlagsNode UINodeFlagsNode;
 struct UINodeFlagsNode {UINodeFlagsNode *next; UINodeFlags v;};
