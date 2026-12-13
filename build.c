@@ -666,7 +666,7 @@ cmd_pdb(Arena *a, CommandList *cmd, char *name)
 		Stream sb = arena_stream(a);
 		stream_append_str8s(&sb, str8("-Wl,/pdb:"), str8_from_c_str(name), str8(".pdb"));
 		char *pdb = (char *)arena_stream_commit_zero(a, &sb).data;
-		cmd_append(a, cmd, "-fuse-ld=lld", "-g", "-gcodeview", pdb);
+		cmd_append(a, cmd, "-fuse-ld=lld", "-g", pdb);
 	} else if (is_msvc) {
 		Stream sb = arena_stream(a);
 		stream_append_str8s(&sb, str8("-PDB:"), str8_from_c_str(name), str8(".pdb"));
@@ -832,16 +832,30 @@ build_helper_library(Arena *arena)
 	CommandList cc = {0};
 	cmd_base(arena, &cc, 0, 0);
 	cmd_append(arena, &cc, EXTRA_FLAGS);
+	if (!is_msvc) cmd_append(arena, &cc, "-Wno-unused-function");
+	if (!is_w32)  cmd_append(arena, &cc, "-fPIC");
 
 	/////////////
-	// library
-	char *library = OUTPUT(OS_SHARED_LIB("ogl_beamformer_lib"));
-	char *libs[]  = {LINK_LIB("Synchronization")};
-	i64 libs_count = is_w32 ? countof(libs) : 0;
+	// object
+	char *object = OUTPUT(OBJECT("ogl_beamformer_lib"));
+	b32 result = cc_single_file(arena, cc, 0, "lib/ogl_beamformer_lib.c", object, 0, 0);
 
-	if (!is_msvc) cmd_append(arena, &cc, "-Wno-unused-function");
-	b32 result = build_shared_library(arena, cc, "ogl_beamformer_lib", library,
-	                                  libs, libs_count, (char *[]){"lib/ogl_beamformer_lib.c"}, 1);
+	/////////////
+	// shared library
+	if (result) {
+		char *library = OUTPUT(OS_SHARED_LIB("ogl_beamformer_lib"));
+		char *libs[]  = {LINK_LIB("Synchronization")};
+		i64 libs_count = is_w32 ? countof(libs) : 0;
+		result = build_shared_library(arena, cc, "ogl_beamformer_lib", library, libs, libs_count, &object, 1);
+	}
+
+	/////////////
+	// static library
+	if (result) {
+		char *library = OUTPUT_LIB(OS_STATIC_LIB("ogl_beamformer_lib_static"));
+		result = build_static_library_from_objects(arena, library, 0, 0, &object, 1);
+	}
+
 	return result;
 }
 
