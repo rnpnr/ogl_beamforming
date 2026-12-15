@@ -1340,7 +1340,7 @@ do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame
 		memory_copy(pc.voxel_transform.E, frame->voxel_transform.E, sizeof(pc.voxel_transform));
 
 		u64 flags = beamformer_acquisition_kind_flags[frame->acquisition_kind];
-		if (flags & BeamformerAcquisitionKindFlags_MultiSteering) {
+		if (flags & BeamformerAcquisitionKindFlags_MultiOrientation) {
 			u32 row_channels = cp->compute_parameters.transducer_channel_count[BeamformerRCAOrientation_Rows - 1];
 			b32 rx_rows      = channel_offset < row_channels;
 
