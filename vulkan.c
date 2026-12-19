@@ -1,5 +1,16 @@
 /* See LICENSE for license details. */
 // TODO(rnp)
+// [ ]: pipeline destruction hazard
+//   - currently we only allow one command buffer to be in flight at a time.
+//     It holds the lock on the command pool while active. This allows us to
+//     use the lock to prevent in flight pipelines from being destroyed while
+//     they are still in use. This will not work if multiple buffers are
+//     allowed in flight at once.
+//   - Notably, there is still a current hazard: pipelines may end up in use
+//     on different command pools at the same time. None of the code is doing
+//     this but nothing is preventing it.
+//   - One possible answer to this is that it is not the GPU layers responsibility to
+//     deal with this.
 // [ ]: what is needed for HDR? I think it makes sense to just default to it nowadays
 // [ ]: once opengl is removed switch images to SRGB and/or 16 bit Float
 
