@@ -323,7 +323,7 @@ global VulkanContext vulkan_context[1];
  * They should probably not match one to one with the maximums of the dev
  * machine's hardware. Instead these are here to cause compile time failure
  * for features which are not expected to work everywhere. */
-global glslang_resource_t glslc_resource_constraints[1] = {{
+read_only glslang_resource_t glslc_resource_constraints[1] = {{
 	.max_compute_work_group_count_x = 65535,
 	.max_compute_work_group_count_y = 65535,
 	.max_compute_work_group_count_z = 65535,
