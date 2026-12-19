@@ -323,8 +323,8 @@ beamformer_init(BeamformerInput *input)
 			str8 file = push_str8_from_parts(scratch, os_path_separator(), str8("shaders"),
 			                                 beamformer_reloadable_shader_files[index][0]);
 			BeamformerFileReloadContext *frc = push_struct(memory, typeof(*frc));
-			frc->kind                 = BeamformerFileReloadKind_ComputeShader;
-			frc->shader_reload.shader = beamformer_reloadable_shader_kinds[index];
+			frc->kind               = BeamformerFileReloadKind_ComputeShader;
+			frc->shader_reload.kind = beamformer_reloadable_shader_kinds[index];
 			os_add_file_watch((char *)file.data, file.length, frc);
 		}
 
@@ -333,8 +333,8 @@ beamformer_init(BeamformerInput *input)
 			str8 file  = push_str8_from_parts(scratch, os_path_separator(), str8("shaders"),
 			                                  beamformer_reloadable_shader_files[index][0]);
 			BeamformerFileReloadContext *frc = push_struct(memory, typeof(*frc));
-			frc->kind                 = BeamformerFileReloadKind_ComputeShader;
-			frc->shader_reload.shader = beamformer_reloadable_shader_kinds[index];
+			frc->kind               = BeamformerFileReloadKind_ComputeShader;
+			frc->shader_reload.kind = beamformer_reloadable_shader_kinds[index];
 			os_add_file_watch((char *)file.data, file.length, frc);
 		}
 	}

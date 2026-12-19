@@ -21,6 +21,7 @@
 typedef struct { u64 value; } GPUHandle;
 typedef struct { u64 value; } GPUCommandList;
 typedef struct { u64 value; } GPUSemaphore;
+typedef struct { u64 value; } GPUShader;
 typedef struct { u64 value; } GPUSplitBarrier;
 
 typedef struct { u64 value[1]; } VulkanHandle;
@@ -33,12 +34,12 @@ typedef enum {
 } GPUTimeline;
 
 typedef enum {
-	VulkanShaderKind_Vertex,
-	VulkanShaderKind_Mesh,
-	VulkanShaderKind_Fragment,
-	VulkanShaderKind_Compute,
-	VulkanShaderKind_Count,
-} VulkanShaderKind;
+	GPUShaderKind_Vertex,
+	GPUShaderKind_Mesh,
+	GPUShaderKind_Fragment,
+	GPUShaderKind_Compute,
+	GPUShaderKind_Count,
+} GPUShaderKind;
 
 typedef enum {
 	VulkanImageUsage_None,
@@ -60,14 +61,6 @@ typedef enum {
 
 	GPUUsageFlag_HostReadWrite       = (GPUUsageFlag_HostRead|GPUUsageFlag_HostWrite),
 } GPUUsageFlags;
-
-typedef struct {
-	VulkanShaderKind kind;
-	i32              specialization_struct_id;
-	void            *specialization_data;
-	str8             text;
-	str8             name;
-} VulkanPipelineCreateInfo;
 
 typedef struct {
 	GPUHandle handle;
@@ -116,6 +109,14 @@ typedef struct {
 } GPUInfo;
 
 typedef struct {
+	GPUShaderKind  kind;
+	i32            specialization_struct_id;
+	void          *specialization_data;
+	str8           text;
+	str8           name;
+} GPUShaderCreateInfo;
+
+typedef struct {
 	GPUUsageFlags     flags;
 	i64               size;
 
@@ -162,13 +163,14 @@ DEBUG_IMPORT void vk_render_model_allocate(GPUBuffer *, void *indices, u64 index
 DEBUG_IMPORT void vk_render_model_range_upload(GPUBuffer *, void *data, u64 offset, u64 size, b32 non_temporal);
 DEBUG_IMPORT void vk_render_model_release(GPUBuffer *);
 
-/* NOTE: Pipelines do not have bindings. Data should be passed using push constants.
- * In particular the push constants should contain pointers to gpu memory using the
- * BufferDeviceAddress extension. */
-// TODO(rnp): change this to accept SPIR-V directly and accept BakeParameters as specialization data
-DEBUG_IMPORT VulkanHandle vk_pipeline(VulkanPipelineCreateInfo *infos, u32 count, u32 push_constants_size);
-DEBUG_IMPORT b32          vk_pipeline_valid(VulkanHandle);
-DEBUG_IMPORT void         vk_pipeline_release(VulkanHandle);
+/* NOTE: GPU API does not support legacy binding model. All static data
+ * is passed via specialization constants, including pointers to large
+ * static data. All dynamic data, including gpu pointers to input/output
+ * buffers, should be passed via push constants at command issue time.
+ * GPU Pointers are assumed to be supported everywhere. */
+DEBUG_IMPORT GPUShader       gpu_shader(GPUShaderCreateInfo *infos, u32 count, u32 push_constants_size);
+DEBUG_IMPORT b32             gpu_shader_valid(GPUShader);
+DEBUG_IMPORT void            gpu_shader_release(GPUShader);
 
 DEBUG_IMPORT GPUSemaphore    gpu_semaphore_create(OSHandle *export);
 DEBUG_IMPORT u64             gpu_semaphore_value(GPUSemaphore);
@@ -184,7 +186,7 @@ DEBUG_IMPORT u64             gpu_command_list_end(GPUCommandList command,
                                                   GPUSemaphoreSignalInfo *wait_infos,   u64 wait_info_count,
                                                   GPUSemaphoreSignalInfo *signal_infos, u64 signal_info_count);
 
-DEBUG_IMPORT void            gpu_command_bind_pipeline(GPUCommandList command, VulkanHandle pipeline);
+DEBUG_IMPORT void            gpu_command_bind_shader(GPUCommandList command, GPUShader shader);
 DEBUG_IMPORT void            gpu_command_pipeline_barrier(GPUCommandList command, b32 memory);
 DEBUG_IMPORT void            gpu_command_clear_buffer(GPUCommandList command, GPUBuffer *buffer, u64 offset, u64 size, u32 clear_word);
 DEBUG_IMPORT void            gpu_command_dispatch_compute(GPUCommandList command, uv3 dispatch);
@@ -318,7 +320,7 @@ typedef struct {
 
 	BeamformerComputePipeline pipeline;
 
-	VulkanHandle vulkan_pipelines[BeamformerMaxComputeShaderStages];
+	GPUShader shaders[BeamformerMaxComputeShaderStages];
 
 	u32 first_image_shader_index;
 	u32 raw_channel_byte_stride;
@@ -682,16 +684,16 @@ typedef enum {
 } BeamformerFileReloadKind;
 
 typedef struct {
-	BeamformerShaderKind shader;
-	VulkanHandle *       pipeline;
+	BeamformerShaderKind  kind;
+	GPUShader            *shader;
 } BeamformerShaderReloadData;
 
 typedef struct {
-	BeamformerShaderKind  shader;
-	VulkanShaderKind      shader_kind;
+	BeamformerShaderKind shader;
+	GPUShaderKind        shader_kind;
 
 	// NOTE(rnp): based on BakeShaders compile time value
-	str8                  filename_or_data;
+	str8                 filename_or_data;
 
 	BeamformerShaderDescriptor *shader_descriptor;
 

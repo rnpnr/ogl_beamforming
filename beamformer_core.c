@@ -1202,11 +1202,11 @@ stream_append_shader_header(Stream *s, i32 reloadable_index, u64 gpu_heap_pointe
 }
 
 function void
-beamformer_reload_pipeline(VulkanHandle *pipeline, BeamformerShaderReloadInfo *sris, u32 count, Arena *scratch)
+beamformer_reload_pipeline(GPUShader *shader, BeamformerShaderReloadInfo *sris, u32 count, Arena *scratch)
 {
 	assume(count <= 2);
 	str8 paths[2];
-	VulkanPipelineCreateInfo infos[2];
+	GPUShaderCreateInfo infos[2] = {0};
 
 	if (!BakeShaders) {
 		for (u32 i = 0; i < count; i++)
@@ -1250,29 +1250,29 @@ beamformer_reload_pipeline(VulkanHandle *pipeline, BeamformerShaderReloadInfo *s
 		//os_console_log(line.data, line.length);
 	}
 
-	vk_pipeline_release(*pipeline);
-	*pipeline = vk_pipeline(infos, count, push_constants_size);
+	gpu_shader_release(*shader);
+	*shader = gpu_shader(infos, count, push_constants_size);
 }
 
 function void
-beamformer_reload_render_pipeline(VulkanHandle *pipeline, BeamformerShaderKind shader, Arena *scratch)
+beamformer_reload_render_pipeline(GPUShader *shader, BeamformerShaderKind shader_kind, Arena *scratch)
 {
-	i32 index = beamformer_shader_reloadable_index_by_shader[shader];
+	i32 index = beamformer_shader_reloadable_index_by_shader[shader_kind];
 	BeamformerShaderReloadInfo infos[2] = {
 		{
-			.shader      = shader,
-			.shader_kind = beamformer_shader_primitive_is_vertex[index] ? VulkanShaderKind_Vertex : VulkanShaderKind_Mesh,
+			.shader      = shader_kind,
+			.shader_kind = beamformer_shader_primitive_is_vertex[index] ? GPUShaderKind_Vertex : GPUShaderKind_Mesh,
 			.filename_or_data = BakeShaders ? beamformer_shader_data[index][0]
 			                                : beamformer_reloadable_shader_files[index][0],
 		},
 		{
-			.shader           = shader,
-			.shader_kind      = VulkanShaderKind_Fragment,
+			.shader           = shader_kind,
+			.shader_kind      = GPUShaderKind_Fragment,
 			.filename_or_data = BakeShaders ? beamformer_shader_data[index][1]
 			                                : beamformer_reloadable_shader_files[index][1],
 		},
 	};
-	beamformer_reload_pipeline(pipeline, infos, countof(infos), scratch);
+	beamformer_reload_pipeline(shader, infos, countof(infos), scratch);
 }
 
 function u8
@@ -1290,7 +1290,7 @@ do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame
 
 	uv3 dispatch = cp->shader_descriptors[shader_slot].dispatch;
 
-	gpu_command_bind_pipeline(cmd, cp->vulkan_pipelines[shader_slot]);
+	gpu_command_bind_shader(cmd, cp->shaders[shader_slot]);
 
 	switch (cp->pipeline.shaders[shader_slot]) {
 
@@ -1529,14 +1529,14 @@ complete_queue(BeamformerCtx *ctx, BeamformWorkQueue *q, Arena *arena)
 						i32 index = beamformer_shader_reloadable_index_by_shader[cp->pipeline.shaders[slot]];
 						BeamformerShaderReloadInfo info = {
 							.shader      = cp->pipeline.shaders[slot],
-							.shader_kind = VulkanShaderKind_Compute,
+							.shader_kind = GPUShaderKind_Compute,
 							.shader_descriptor = cp->shader_descriptors + slot,
 							.gpu_heap_pointer  = cp->shader_descriptors[slot].uses_heap ? gpu_heap_pointer : 0,
 							.filename_or_data  = BakeShaders ? beamformer_shader_data[index][0]
 							                                 : beamformer_reloadable_shader_files[index][0],
 							.layout            = cp->shader_descriptors[slot].layout,
 						};
-						beamformer_reload_pipeline(cp->vulkan_pipelines + slot, &info, 1, arena);
+						beamformer_reload_pipeline(cp->shaders + slot, &info, 1, arena);
 					}
 				}
 			}
@@ -1904,7 +1904,7 @@ beamformer_process_input_events(BeamformerCtx *ctx, BeamformerInput *input,
 					BeamformerComputePlan *cp = ctx->compute_context.compute_plans[block];
 					for (u32 slot = 0; cp && slot < cp->pipeline.shader_count; slot++) {
 						i32 shader_index = beamformer_shader_reloadable_index_by_shader[cp->pipeline.shaders[slot]];
-						if (beamformer_reloadable_shader_kinds[shader_index] == frc->shader_reload.shader)
+						if (beamformer_reloadable_shader_kinds[shader_index] == frc->shader_reload.kind)
 							atomic_or_u32(&cp->dirty_programs, 1 << slot);
 					}
 				}
@@ -1927,7 +1927,7 @@ beamformer_process_input_events(BeamformerCtx *ctx, BeamformerInput *input,
 			}break;
 
 			case BeamformerFileReloadKind_RenderShader:{
-				beamformer_reload_render_pipeline(frc->shader_reload.pipeline, frc->shader_reload.shader, ctx->arena);
+				beamformer_reload_render_pipeline(frc->shader_reload.shader, frc->shader_reload.kind, ctx->arena);
 				ctx->render_shader_updated = 1;
 			}break;
 

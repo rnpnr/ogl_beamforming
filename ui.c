@@ -374,7 +374,7 @@ typedef struct {
 	BeamformerFrameView *view_last;
 	BeamformerFrameView *view_freelist;
 
-	VulkanHandle    pipelines[BeamformerShaderKind_RenderCount];
+	GPUShader       shaders[BeamformerShaderKind_RenderCount];
 
 	OSHandle        render_semaphores_export[2];
 	GPUSemaphore    render_semaphores[2];
@@ -1146,7 +1146,7 @@ update_frame_views(BeamformerUI *ui, Rect window)
 			glSignalSemaphoreEXT(ui->render_semaphores_gl[0], 0, 0, 1, &view->texture, (GLenum []){GL_NONE});
 
 			GPUCommandList cmd = gpu_command_list_begin(GPUTimeline_Graphics);
-			gpu_command_bind_pipeline(cmd, ui->pipelines[BeamformerShaderKind_RenderBeamformed - BeamformerShaderKind_RenderFirst]);
+			gpu_command_bind_shader(cmd, ui->shaders[BeamformerShaderKind_RenderBeamformed - BeamformerShaderKind_RenderFirst]);
 			gpu_command_begin_rendering(cmd, &ui->render_3d_image, &ui->render_3d_depth_image, &view->colour_image);
 			gpu_command_viewport(cmd, view->colour_image.width, view->colour_image.height, 0, 0, 0.0f, 1.0f);
 			gpu_command_scissor(cmd, view->colour_image.width, view->colour_image.height, 0, 0);
@@ -3273,7 +3273,7 @@ ui_build_compute_stats(BeamformerComputePlan *cp, f32 broken_shader_t, Beamforme
 		{
 			for EachIndex(stages, it) {
 				v4 label_colour = FG_COLOUR;
-				if (vk_pipeline_valid(cp->vulkan_pipelines[it]) == 0 &&
+				if (gpu_shader_valid(cp->shaders[it]) == 0 &&
 				    stats->table.shader_ids[it] != BeamformerShaderKind_Hilbert)
 				{
 					label_colour = v4_lerp(FG_COLOUR, FOCUSED_COLOUR, ease_in_out_quartic(broken_shader_t));
@@ -5208,9 +5208,9 @@ ui_init(BeamformerCtx *ctx, Arena *store)
 				i32 index = beamformer_reloadable_render_shader_info_indices[it];
 				for (u32 i = 0; i < 2; i++) {
 					BeamformerFileReloadContext *frc = push_struct(ui->arena, typeof(*frc));
-					frc->kind                   = BeamformerFileReloadKind_RenderShader;
-					frc->shader_reload.shader   = beamformer_reloadable_shader_kinds[index];
-					frc->shader_reload.pipeline = ui->pipelines + it;
+					frc->kind                 = BeamformerFileReloadKind_RenderShader;
+					frc->shader_reload.kind   = beamformer_reloadable_shader_kinds[index];
+					frc->shader_reload.shader = ui->shaders + it;
 
 					Temp scratch = temp_begin(ui->arena);
 					str8 file = push_str8_from_parts(ui->arena, os_path_separator(), str8("shaders"),
@@ -5304,7 +5304,7 @@ ui_init(BeamformerCtx *ctx, Arena *store)
 	for EachElement(beamformer_reloadable_render_shader_info_indices, it) {
 		i32 index = beamformer_reloadable_render_shader_info_indices[it];
 		BeamformerShaderKind shader = beamformer_reloadable_shader_kinds[index];
-		beamformer_reload_render_pipeline(ui->pipelines + it, shader, ui->arena);
+		beamformer_reload_render_pipeline(ui->shaders + it, shader, ui->arena);
 	}
 }
 

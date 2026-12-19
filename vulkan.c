@@ -550,7 +550,7 @@ glsl_to_spirv(Arena *arena, u32 kind, str8 shader_text, str8 name)
 			glslang_program_SPIRV_generate_with_options(program, kind, &options);
 
 			u32 words     = glslang_program_SPIRV_get_size(program);
-			result.data   = (u8 *)push_array(arena, u32, words);
+			result.data   = (u8 *)push_array_no_zero(arena, u32, words);
 			result.length = words * sizeof(u32);
 			glslang_program_SPIRV_get(program, (u32 *)result.data);
 
@@ -591,16 +591,16 @@ vk_compile_shader_module(Arena *arena, u32 kind, str8 text, str8 name)
 }
 
 function VkShaderStageFlags
-vk_stage_flags_from_shader_kind(VulkanShaderKind kind)
+vk_stage_flags_from_shader_kind(GPUShaderKind kind)
 {
-	read_only VkShaderStageFlags map[VulkanShaderKind_Count + 1] = {
-		[VulkanShaderKind_Vertex]   = VK_SHADER_STAGE_VERTEX_BIT,
-		[VulkanShaderKind_Mesh]     = VK_SHADER_STAGE_MESH_BIT_EXT,
-		[VulkanShaderKind_Fragment] = VK_SHADER_STAGE_FRAGMENT_BIT,
-		[VulkanShaderKind_Compute]  = VK_SHADER_STAGE_COMPUTE_BIT,
-		[VulkanShaderKind_Count]    = 0,
+	read_only VkShaderStageFlags map[GPUShaderKind_Count + 1] = {
+		[GPUShaderKind_Vertex]   = VK_SHADER_STAGE_VERTEX_BIT,
+		[GPUShaderKind_Mesh]     = VK_SHADER_STAGE_MESH_BIT_EXT,
+		[GPUShaderKind_Fragment] = VK_SHADER_STAGE_FRAGMENT_BIT,
+		[GPUShaderKind_Compute]  = VK_SHADER_STAGE_COMPUTE_BIT,
+		[GPUShaderKind_Count]    = 0,
 	};
-	VkShaderStageFlags result = map[Clamp((u32)kind, 0, VulkanShaderKind_Count)];
+	VkShaderStageFlags result = map[Clamp((u32)kind, 0, GPUShaderKind_Count)];
 	return result;
 }
 
@@ -620,7 +620,7 @@ vk_specialization_map_from_struct_id(Arena *arena, i32 struct_id)
 }
 
 function VulkanPipeline
-vk_compute_pipeline_from_info(Arena *arena, VulkanPipelineCreateInfo *info, u32 push_constants_size)
+vk_compute_pipeline_from_info(Arena *arena, GPUShaderCreateInfo *info, u32 push_constants_size)
 {
 	VulkanPipeline result = {.stage_flags = VK_SHADER_STAGE_COMPUTE_BIT};
 	VkShaderModule module = vk_compile_shader_module(arena, VK_SHADER_STAGE_COMPUTE_BIT, info->text, info->name);
@@ -674,7 +674,7 @@ vk_compute_pipeline_from_info(Arena *arena, VulkanPipelineCreateInfo *info, u32 
 }
 
 function VulkanPipeline
-vk_graphics_pipeline_from_infos(Arena *arena, VulkanPipelineCreateInfo *infos, u32 count, u32 push_constants_size)
+vk_graphics_pipeline_from_infos(Arena *arena, GPUShaderCreateInfo *infos, u32 count, u32 push_constants_size)
 {
 	assume(count == 2);
 
@@ -818,10 +818,10 @@ vk_graphics_pipeline_from_infos(Arena *arena, VulkanPipelineCreateInfo *infos, u
 
 		vkCreateGraphicsPipelines(vulkan_context->device, 0, 1, &pci,0, &result.pipeline);
 
-		str8 extras[] = {
-			[VulkanShaderKind_Vertex]   = str8_comp("Vertex Module"),
-			[VulkanShaderKind_Mesh]     = str8_comp("Mesh Module"),
-			[VulkanShaderKind_Fragment] = str8_comp("Fragment Module"),
+		read_only str8 extras[GPUShaderKind_Count] = {
+			[GPUShaderKind_Vertex]   = str8_comp("Vertex Module"),
+			[GPUShaderKind_Mesh]     = str8_comp("Mesh Module"),
+			[GPUShaderKind_Fragment] = str8_comp("Fragment Module"),
 		};
 		assert(infos[0].kind < countof(extras));
 		assert(infos[1].kind < countof(extras));
@@ -1921,7 +1921,7 @@ vk_load(OSLibrary vulkan_library_handle, Stream *err)
 		"layout(push_constant) uniform pc { uint data[256 / 4]; };\n"
 		"void main() {}\n"
 		"\n");
-	VulkanPipelineCreateInfo compute_create_info = {.text = default_compute_shader, .name = str8("error_compute_shader")};
+	GPUShaderCreateInfo compute_create_info = {.text = default_compute_shader, .name = str8("error_compute_shader")};
 	vk->default_compute_pipeline = vk_compute_pipeline_from_info(vk->arena, &compute_create_info, 256);
 
 	read_only str8 default_vertex_shader = str8(""
@@ -1936,14 +1936,14 @@ vk_load(OSLibrary vulkan_library_handle, Stream *err)
 		"void main() {out_colour = vec4(0.5f, 0.0f, 0.5f, 1.0f);}\n"
 		"\n");
 
-	VulkanPipelineCreateInfo pipeline_create_infos[2] = {
+	GPUShaderCreateInfo pipeline_create_infos[2] = {
 		{
-			.kind = VulkanShaderKind_Vertex,
+			.kind = GPUShaderKind_Vertex,
 			.text = default_vertex_shader,
 			.name = str8("error_vertex_shader"),
 		},
 		{
-			.kind = VulkanShaderKind_Fragment,
+			.kind = GPUShaderKind_Fragment,
 			.text = default_fragment_shader,
 			.name = str8("error_fragment_shader"),
 		},
@@ -2513,19 +2513,19 @@ gpu_host_signal_timeline(GPUTimeline timeline)
 	return result;
 }
 
-DEBUG_IMPORT VulkanHandle
-vk_pipeline(VulkanPipelineCreateInfo *infos, u32 count, u32 push_constants_size)
+DEBUG_IMPORT GPUShader
+gpu_shader(GPUShaderCreateInfo *infos, u32 count, u32 push_constants_size)
 {
 	assert(Between(count, 1, 2));
-	assert(count == 2 || infos[0].kind == VulkanShaderKind_Compute);
+	assert(count == 2 || infos[0].kind == GPUShaderKind_Compute);
 
-	VulkanHandle result = {0};
+	GPUShader result = {0};
 	Temp scratch;
 	DeferLoop(take_lock(&vulkan_context->arena_lock, -1), release_lock(&vulkan_context->arena_lock))
 	DeferLoop(scratch = temp_begin(vulkan_context->arena), temp_end(scratch))
 	{
 		VulkanEntity *e = vk_entity_allocate(VulkanEntityKind_Pipeline);
-		result = (VulkanHandle){(u64)e};
+		result = (GPUShader){(u64)e};
 
 		if (count == 2) e->as.pipeline = vk_graphics_pipeline_from_infos(scratch.arena, infos, count, push_constants_size);
 		else            e->as.pipeline = vk_compute_pipeline_from_info(scratch.arena, infos, push_constants_size);
@@ -2534,11 +2534,11 @@ vk_pipeline(VulkanPipelineCreateInfo *infos, u32 count, u32 push_constants_size)
 }
 
 DEBUG_IMPORT b32
-vk_pipeline_valid(VulkanHandle h)
+gpu_shader_valid(GPUShader h)
 {
 	b32 result = 0;
-	if ValidVulkanHandle(h) {
-		VulkanPipeline *vp = vk_entity_data(h.value[0], VulkanEntityKind_Pipeline);
+	if (h.value) {
+		VulkanPipeline *vp = vk_entity_data(h.value, VulkanEntityKind_Pipeline);
 		if (vp->stage_flags == VK_SHADER_STAGE_COMPUTE_BIT)
 			result = vp->pipeline != vulkan_context->default_compute_pipeline.pipeline;
 		else
@@ -2548,10 +2548,10 @@ vk_pipeline_valid(VulkanHandle h)
 }
 
 DEBUG_IMPORT void
-vk_pipeline_release(VulkanHandle h)
+gpu_shader_release(GPUShader h)
 {
-	if (vk_pipeline_valid(h)) {
-		VulkanEntity *e = (VulkanEntity *)h.value[0];
+	if (gpu_shader_valid(h)) {
+		VulkanEntity *e = (VulkanEntity *)h.value;
 		GPUTimeline timeline;
 		// TODO(rnp): this is not correct, compute shaders can also appear on graphics timeline
 		if (e->as.pipeline.stage_flags == VK_SHADER_STAGE_COMPUTE_BIT) timeline = GPUTimeline_Compute;
@@ -2609,7 +2609,7 @@ gpu_command_list_begin(GPUTimeline timeline)
 }
 
 DEBUG_IMPORT void
-gpu_command_bind_pipeline(GPUCommandList command, VulkanHandle pipeline)
+gpu_command_bind_shader(GPUCommandList command, GPUShader shader)
 {
 	if (command.value) {
 		VulkanContext       *vk  = vulkan_context;
@@ -2617,8 +2617,8 @@ gpu_command_bind_pipeline(GPUCommandList command, VulkanHandle pipeline)
 		VulkanCommandPool   *vcp = vk->command_pools[vcb->timeline];
 
 		VulkanPipeline *vp = 0;
-		if ValidVulkanHandle(pipeline) {
-			vp = vk_entity_data(pipeline.value[0], VulkanEntityKind_Pipeline);
+		if (shader.value) {
+			vp = vk_entity_data(shader.value, VulkanEntityKind_Pipeline);
 		} else if (vcb->timeline == GPUTimeline_Compute) {
 			vp = &vk->default_compute_pipeline;
 		} else if (vcb->timeline == GPUTimeline_Graphics) {
