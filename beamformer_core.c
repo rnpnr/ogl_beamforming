@@ -1288,9 +1288,8 @@ do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame
 {
 	BeamformerComputeContext *cc = &beamformer_context->compute_context;
 
-	uv3 dispatch = cp->shader_descriptors[shader_slot].dispatch;
-
-	gpu_command_bind_shader(cmd, cp->shaders[shader_slot]);
+	GPUShader shader   = cp->shaders[shader_slot];
+	uv3       dispatch = cp->shader_descriptors[shader_slot].dispatch;
 
 	switch (cp->pipeline.shaders[shader_slot]) {
 
@@ -1300,8 +1299,7 @@ do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame
 			.output_buffer = output_pointer,
 		};
 
-		gpu_command_push_constants(cmd, 0, sizeof(pc), &pc);
-		gpu_command_dispatch_compute(cmd, dispatch);
+		gpu_command_dispatch_compute(cmd, shader, dispatch, sizeof(pc), &pc);
 
 		cc->ping_pong_input_index = !cc->ping_pong_input_index;
 	}break;
@@ -1319,8 +1317,7 @@ do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame
 			.output_buffer = output_pointer,
 		};
 
-		gpu_command_push_constants(cmd, 0, sizeof(pc), &pc);
-		gpu_command_dispatch_compute(cmd, dispatch);
+		gpu_command_dispatch_compute(cmd, shader, dispatch, sizeof(pc), &pc);
 
 		cc->ping_pong_input_index = !cc->ping_pong_input_index;
 	}break;
@@ -1353,14 +1350,12 @@ do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame
 			pc.tx_rx_orientation = beamformer_pack_tx_rx_orientation(0, rca);
 		}
 
-		gpu_command_push_constants(cmd, 0, sizeof(pc), &pc);
-		gpu_command_dispatch_compute(cmd, dispatch);
+		gpu_command_dispatch_compute(cmd, shader, dispatch, sizeof(pc), &pc);
 	}break;
 
 	case BeamformerShaderKind_CoherencyWeighting:{
 		BeamformerCoherencyWeightingPushConstants pc = {.coherent_sum = frame->gpu_pointer};
-		gpu_command_push_constants(cmd, 0, sizeof(pc), &pc);
-		gpu_command_dispatch_compute(cmd, dispatch);
+		gpu_command_dispatch_compute(cmd, shader, dispatch, sizeof(pc), &pc);
 	}break;
 
 	case BeamformerShaderKind_Reshape:{
@@ -1373,8 +1368,7 @@ do_compute_shader(GPUCommandList cmd, BeamformerComputePlan *cp, BeamformerFrame
 			.output_buffer      = output_pointer,
 		};
 
-		gpu_command_push_constants(cmd, 0, sizeof(pc), &pc);
-		gpu_command_dispatch_compute(cmd, dispatch);
+		gpu_command_dispatch_compute(cmd, shader, dispatch, sizeof(pc), &pc);
 
 		cc->ping_pong_input_index = !cc->ping_pong_input_index;
 	}break;

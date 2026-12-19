@@ -2608,38 +2608,14 @@ gpu_command_list_begin(GPUTimeline timeline)
 	return result;
 }
 
-DEBUG_IMPORT void
-gpu_command_bind_shader(GPUCommandList command, GPUShader shader)
+function force_inline void
+vk_command_bind_pipeline(GPUCommandList command, VulkanPipeline *vp, VkPipelineBindPoint bind_point)
 {
-	if (command.value) {
-		VulkanContext       *vk  = vulkan_context;
-		VulkanCommandBuffer *vcb = vk_entity_data(command.value, VulkanEntityKind_CommandBuffer);
-		VulkanCommandPool   *vcp = vk->command_pools[vcb->timeline];
-
-		VulkanPipeline *vp = 0;
-		if (shader.value) {
-			vp = vk_entity_data(shader.value, VulkanEntityKind_Pipeline);
-		} else if (vcb->timeline == GPUTimeline_Compute) {
-			vp = &vk->default_compute_pipeline;
-		} else if (vcb->timeline == GPUTimeline_Graphics) {
-			vp = &vk->default_graphics_pipeline;
-		} else {
-			InvalidCodePath;
-		}
-
-		read_only VkPipelineBindPoint bind_point_lut[GPUTimeline_Count] = {
-			[GPUTimeline_Graphics] = VK_PIPELINE_BIND_POINT_GRAPHICS,
-			[GPUTimeline_Compute]  = VK_PIPELINE_BIND_POINT_COMPUTE,
-			[GPUTimeline_Transfer] = -1,
-		};
-
-		VkPipelineBindPoint bind_point = bind_point_lut[vcb->timeline];
-		assert(bind_point != (VkPipelineBindPoint)-1);
-
-		VkCommandBuffer cmd = vk_command_buffer(command);
-		vkCmdBindPipeline(cmd, bind_point, vp->pipeline);
-		vcp->bound_pipeline = vp;
-	}
+	VulkanCommandBuffer *vcb = vk_entity_data(command.value, VulkanEntityKind_CommandBuffer);
+	VulkanCommandPool   *vcp = vulkan_context->command_pools[vcb->timeline];
+	if (vp != vcp->bound_pipeline)
+		vkCmdBindPipeline(vk_command_buffer(command), bind_point, vp->pipeline);
+	vcp->bound_pipeline = vp;
 }
 
 DEBUG_IMPORT void
@@ -2687,28 +2663,22 @@ gpu_command_clear_buffer(GPUCommandList command, GPUBuffer *buffer, u64 offset, 
 }
 
 DEBUG_IMPORT void
-gpu_command_dispatch_compute(GPUCommandList command, uv3 dispatch)
+gpu_command_dispatch_compute(GPUCommandList command, GPUShader shader, uv3 dispatch,
+                             u32 push_constants_size, const void *push_constants)
 {
 	assert(dispatch.x <= U16_MAX);
 	assert(dispatch.y <= U16_MAX);
 	assert(dispatch.z <= U16_MAX);
-	if (command.value) {
+	if (command.value && shader.value) {
+		VulkanPipeline *vp = vk_entity_data(shader.value, VulkanEntityKind_Pipeline);
+		assert(vp->stage_flags == VK_SHADER_STAGE_COMPUTE_BIT);
+
+		vk_command_bind_pipeline(command, vp, VK_PIPELINE_BIND_POINT_COMPUTE);
+
 		VkCommandBuffer cmd = vk_command_buffer(command);
+		if (push_constants_size)
+			vkCmdPushConstants(cmd, vp->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, push_constants_size, push_constants);
 		vkCmdDispatch(cmd, dispatch.x, dispatch.y, dispatch.z);
-	}
-}
-
-DEBUG_IMPORT void
-gpu_command_push_constants(GPUCommandList command, u32 offset, u32 size, void *values)
-{
-	if (command.value) {
-		VulkanCommandBuffer *vcb = vk_entity_data(command.value, VulkanEntityKind_CommandBuffer);
-		VulkanCommandPool   *vcp = vulkan_context->command_pools[vcb->timeline];
-		VulkanPipeline      *vp  = vcp->bound_pipeline;
-
-		assert(vp);
-
-		vkCmdPushConstants(vk_command_buffer(command), vp->layout, vp->stage_flags, offset, size, values);
 	}
 }
 
@@ -2958,11 +2928,19 @@ gpu_command_begin_rendering(GPUCommandList command, GPUImage *colour, GPUImage *
 }
 
 DEBUG_IMPORT void
-gpu_command_draw(GPUCommandList command, GPUBuffer *model)
+gpu_command_draw(GPUCommandList command, GPUShader shader, GPUBuffer *model,
+                 u32 push_constants_size, const void *push_constants)
 {
-	if (command.value && model->handle.value) {
+	if (command.value && shader.value && model->handle.value) {
+		VulkanPipeline *vp = vk_entity_data(shader.value, VulkanEntityKind_Pipeline);
+		assert((vp->stage_flags & (VK_SHADER_STAGE_ALL_GRAPHICS|VK_SHADER_STAGE_MESH_BIT_EXT)) != 0);
+
+		vk_command_bind_pipeline(command, vp, VK_PIPELINE_BIND_POINT_GRAPHICS);
+
 		VkCommandBuffer cmd = vk_command_buffer(command);
 		VulkanBuffer   *vb  = vk_entity_data(model->handle.value, VulkanEntityKind_RenderModel);
+		if (push_constants_size)
+			vkCmdPushConstants(cmd, vp->layout, vp->stage_flags, 0, push_constants_size, push_constants);
 		vkCmdBindIndexBuffer2(cmd, vb->buffer, 0, vk_index_size(vb->index_type) * model->index_count, vb->index_type);
 		vkCmdDrawIndexed(cmd, model->index_count, 1, 0, 0, 0);
 	}

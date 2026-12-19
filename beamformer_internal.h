@@ -186,19 +186,22 @@ DEBUG_IMPORT u64             gpu_command_list_end(GPUCommandList command,
                                                   GPUSemaphoreSignalInfo *wait_infos,   u64 wait_info_count,
                                                   GPUSemaphoreSignalInfo *signal_infos, u64 signal_info_count);
 
-DEBUG_IMPORT void            gpu_command_bind_shader(GPUCommandList command, GPUShader shader);
 DEBUG_IMPORT void            gpu_command_pipeline_barrier(GPUCommandList command, b32 memory);
+
 DEBUG_IMPORT void            gpu_command_clear_buffer(GPUCommandList command, GPUBuffer *buffer, u64 offset, u64 size, u32 clear_word);
-DEBUG_IMPORT void            gpu_command_dispatch_compute(GPUCommandList command, uv3 dispatch);
-DEBUG_IMPORT void            gpu_command_push_constants(GPUCommandList command, u32 offset, u32 size, void *values);
+
+DEBUG_IMPORT void            gpu_command_dispatch_compute(GPUCommandList command, GPUShader shader, uv3 dispatch,
+                                                          u32 push_constants_size, const void *push_constants);
+
 DEBUG_IMPORT void            gpu_command_timestamp(GPUCommandList command);
 DEBUG_IMPORT void            gpu_command_wait_timeline(GPUCommandList command, GPUTimeline timeline, u64 value);
 
 DEBUG_IMPORT void            gpu_command_begin_rendering(GPUCommandList command, GPUImage *restrict colour, GPUImage *restrict depth, GPUImage *restrict resolve);
-DEBUG_IMPORT void            gpu_command_draw(GPUCommandList command, GPUBuffer *model);
+DEBUG_IMPORT void            gpu_command_end_rendering(GPUCommandList command);
+DEBUG_IMPORT void            gpu_command_draw(GPUCommandList command, GPUShader shader, GPUBuffer *model,
+                                              u32 push_constants_size, const void *push_constants);
 DEBUG_IMPORT void            gpu_command_scissor(GPUCommandList command, u32 width, u32 height, u32 x_offset, u32 y_offset);
 DEBUG_IMPORT void            gpu_command_viewport(GPUCommandList command, f32 width, f32 height, f32 x_offset, f32 y_offset, f32 min_depth, f32 max_depth);
-DEBUG_IMPORT void            gpu_command_end_rendering(GPUCommandList command);
 
 DEBUG_IMPORT void            gpu_command_copy_buffer(GPUCommandList command,
                                                      GPUBuffer *restrict destination, u64 destination_offset,

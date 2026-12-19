@@ -1020,7 +1020,8 @@ x_plane_raycast(BeamformerFrameView *view, BeamformerFrame *frame, v2 uv)
 
 function void
 render_single_xplane(BeamformerFrameView *view, BeamformerFrame *frame, v3 translate, f32 rotation_turns,
-                     GPUCommandList command, BeamformerRenderBeamformedPushConstants *pc, m4 vp_m, b32 drag_plane)
+                     GPUCommandList command, GPUShader shader, BeamformerRenderBeamformedPushConstants *pc,
+                     m4 vp_m, b32 drag_plane)
 {
 	pc->input_data   = frame->timeline_valid_value ? frame->gpu_pointer : 0;
 	pc->input_size_x = frame->points.x;
@@ -1030,8 +1031,7 @@ render_single_xplane(BeamformerFrameView *view, BeamformerFrame *frame, v3 trans
 	pc->mvp_matrix   = m4_mul(vp_m, y_aligned_volume_transform(x_plane_display_size(frame), translate, rotation_turns));
 
 	gpu_command_wait_timeline(command, GPUTimeline_Compute, frame->timeline_valid_value);
-	gpu_command_push_constants(command, 0, sizeof(*pc), pc);
-	gpu_command_draw(command, &ui_context->unit_cube_model.model);
+	gpu_command_draw(command, shader, &ui_context->unit_cube_model.model, sizeof(*pc), pc);
 
 	v3 xp_delta = v3_sub(view->hit_test_point, view->hit_start_point);
 	if (drag_plane && !f32_equal(v3_magnitude_squared(xp_delta), 0)) {
@@ -1044,13 +1044,13 @@ render_single_xplane(BeamformerFrameView *view, BeamformerFrame *frame, v3 trans
 		pc->bounding_box_fraction = 1.0f;
 		pc->input_data            = 0;
 
-		gpu_command_push_constants(command, 0, sizeof(*pc), pc);
-		gpu_command_draw(command, &ui_context->unit_cube_model.model);
+		gpu_command_draw(command, shader, &ui_context->unit_cube_model.model, sizeof(*pc), pc);
 	}
 }
 
 function void
-render_3d_xplane(BeamformerFrameView *view, GPUCommandList command, BeamformerRenderBeamformedPushConstants *pc)
+render_3d_xplane(BeamformerFrameView *view, GPUCommandList command, GPUShader shader,
+                 BeamformerRenderBeamformedPushConstants *pc)
 {
 	if (view->demo) {
 		view->rotation += dt_for_frame * 0.125f;
@@ -1080,13 +1080,15 @@ render_3d_xplane(BeamformerFrameView *view, GPUCommandList command, BeamformerRe
 			pc->bounding_box_colour   = v4_lerp(FG_COLOUR, HOVERED_COLOUR, view->hot_t[plane]);
 			f32 rotation  = x_plane_rotation_for_view_plane(view, plane);
 			v3  translate = x_plane_offset_position(view, frame, plane);
-			render_single_xplane(view, frame, translate, rotation, command, pc, vp_m, (i32)plane == view->plane_drag_index);
+			render_single_xplane(view, frame, translate, rotation, command, shader, pc, vp_m,
+			                     (i32)plane == view->plane_drag_index);
 		}
 	}
 }
 
 function void
-render_2d_plane(BeamformerFrameView *view, GPUCommandList command, BeamformerRenderBeamformedPushConstants *pc)
+render_2d_plane(BeamformerFrameView *view, GPUCommandList command, GPUShader shader,
+                BeamformerRenderBeamformedPushConstants *pc)
 {
 	m4 view_m     = m4_identity();
 	m4 model      = m4_scale((v3){{2.0f, 2.0f, 0.0f}});
@@ -1100,8 +1102,7 @@ render_2d_plane(BeamformerFrameView *view, GPUCommandList command, BeamformerRen
 	pc->data_kind    = view->frame.data_kind;
 
 	gpu_command_wait_timeline(command, GPUTimeline_Compute, view->frame.timeline_valid_value);
-	gpu_command_push_constants(command, 0, sizeof(*pc), pc);
-	gpu_command_draw(command, &ui_context->unit_cube_model.model);
+	gpu_command_draw(command, shader, &ui_context->unit_cube_model.model, sizeof(*pc), pc);
 }
 
 function b32
@@ -1145,15 +1146,17 @@ update_frame_views(BeamformerUI *ui, Rect window)
 
 			glSignalSemaphoreEXT(ui->render_semaphores_gl[0], 0, 0, 1, &view->texture, (GLenum []){GL_NONE});
 
+			GPUShader shader = ui->shaders[BeamformerShaderKind_RenderBeamformed - BeamformerShaderKind_RenderFirst];
+
 			GPUCommandList cmd = gpu_command_list_begin(GPUTimeline_Graphics);
-			gpu_command_bind_shader(cmd, ui->shaders[BeamformerShaderKind_RenderBeamformed - BeamformerShaderKind_RenderFirst]);
 			gpu_command_begin_rendering(cmd, &ui->render_3d_image, &ui->render_3d_depth_image, &view->colour_image);
 			gpu_command_viewport(cmd, view->colour_image.width, view->colour_image.height, 0, 0, 0.0f, 1.0f);
 			gpu_command_scissor(cmd, view->colour_image.width, view->colour_image.height, 0, 0);
+
 			if (view->kind == BeamformerFrameViewKind_3DXPlane) {
-				render_3d_xplane(view, cmd, &pc);
+				render_3d_xplane(view, cmd, shader, &pc);
 			} else {
-				render_2d_plane(view, cmd, &pc);
+				render_2d_plane(view, cmd, shader, &pc);
 			}
 			gpu_command_end_rendering(cmd);
 			GPUSemaphoreSignalInfo wait_info   = {.semaphore = ui->render_semaphores[0]};
