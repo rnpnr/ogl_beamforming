@@ -276,18 +276,6 @@ typedef struct {
 	MetaLocation location;
 } MetaStruct;
 
-#define META_EMIT_LANG_LIST \
-	X(C)        \
-	X(CLibrary) \
-	X(MATLAB)
-
-typedef enum {
-	#define X(k, ...) MetaEmitLang_## k,
-	META_EMIT_LANG_LIST
-	#undef X
-	MetaEmitLang_Count,
-} MetaEmitLang;
-
 typedef struct {
 	Arena *arena, *scratch;
 
@@ -319,7 +307,7 @@ typedef struct {
 	// NOTE(rnp): map index in the entity_kind_ids[MetaEntityKind_Shader] to base_shader_ids index
 	da_count                    *base_shader_id_map;
 
-	MetaEmitOperationListSet     emit_sets[MetaEmitLang_Count];
+	MetaEmitOperationListSet     emit;
 } MetaContext;
 
 #define META_ENTRY_KIND_LIST \
@@ -1047,24 +1035,6 @@ meta_entity_resolve_references(MetaContext *ctx, da_count *ids, u64 id_count)
 	}
 }
 
-function MetaEmitLang
-meta_map_emit_lang(str8 lang, MetaEntry *e)
-{
-	#define X(k, ...) str8_comp(#k),
-	read_only str8 meta_lang_strings[] = {META_EMIT_LANG_LIST};
-	#undef X
-
-	i64 id = meta_lookup_string_slow(meta_lang_strings, MetaEmitLang_Count, lang);
-	if (id < 0) {
-		#define X(k, ...) #k ", "
-		meta_entry_error(e, "Unknown Emit Language: '%.*s'\nPossible Values: "
-		                 META_EMIT_LANG_LIST "\n", (i32)lang.length, lang.data);
-		#undef X
-	}
-	MetaEmitLang result = (MetaEmitLang)id;
-	return result;
-}
-
 function da_count
 meta_expand_table_entity_id(MetaContext *ctx, MetaEntry *e)
 {
@@ -1656,14 +1626,9 @@ meta_pack_emit(MetaContext *ctx, MetaEntry *e, i64 entry_count)
 {
 	assert(e->kind == MetaEntryKind_Emit);
 
-	MetaEmitLang lang = MetaEmitLang_C;
-	if (e->argument_count) {
-		meta_entry_argument_expected(e, str8("emit_language"));
-		str8 name = meta_entry_argument_expect(e, 0, MetaEntryArgumentKind_String).string;
-		lang = meta_map_emit_lang(name, e);
-	}
+	meta_entry_argument_expected_(e, 0, 0);
 
-	MetaEmitOperationList *ops = da_push(ctx->arena, ctx->emit_sets + lang);
+	MetaEmitOperationList *ops = da_push(ctx->arena, &ctx->emit);
 	/* TODO(rnp): probably we should check this is unique */
 	ops->filename = e->name;
 
@@ -1693,7 +1658,7 @@ meta_embed(MetaContext *ctx, MetaEntry *e, i64 entry_count)
 	meta_entry_argument_expected(e, str8("filename"));
 	str8 filename = meta_entry_argument_expect(e, 0, MetaEntryArgumentKind_String).string;
 
-	MetaEmitOperationList *ops = da_push(ctx->arena, ctx->emit_sets + MetaEmitLang_C);
+	MetaEmitOperationList *ops = da_push(ctx->arena, &ctx->emit);
 	if (e->name.length == 0) meta_entry_error(e, "name must be provided for output array");
 
 	MetaEmitOperation *op;

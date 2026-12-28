@@ -1104,8 +1104,8 @@ function CommandList
 meta_extract_emit_file_dependencies(MetaContext *ctx, Arena *arena)
 {
 	CommandList result = {0};
-	for (i64 set = 0; set < ctx->emit_sets[MetaEmitLang_C].count; set++) {
-		MetaEmitOperationList *ops = ctx->emit_sets[MetaEmitLang_C].data + set;
+	for (i64 set = 0; set < ctx->emit.count; set++) {
+		MetaEmitOperationList *ops = ctx->emit.data + set;
 		for (i64 opcode = 0; opcode < ops->count; opcode++) {
 			MetaEmitOperation *op = ops->data + opcode;
 			switch (op->kind) {
@@ -1534,7 +1534,7 @@ meta_push_struct_body(MetaContext *ctx, MetaprogramContext *m, MetaEntity *struc
 							stream_append_str8(&sb, p.base_types[MetaKind_U8]);
 							if (p.layout_style == MetaPushStructStyle_MATLAB)
 								stream_append_str8(&sb, str8("  % +"));
-						} else if ((re->kind == MetaEntityKind_Enumeration || re-> kind == MetaEntityKind_Flags) 
+						} else if ((re->kind == MetaEntityKind_Enumeration || re-> kind == MetaEntityKind_Flags)
 							&& p.layout_style == MetaPushStructStyle_MATLAB) {
 							// NOTE(rnp): matlab enumerations are int32 if we make this uint32
 							// MATLAB won't fuck up the type when the field is assigned
@@ -2306,7 +2306,7 @@ metagen_emit_c_code(MetaContext *ctx, Arena *arena)
 		}
 	}
 
-	metagen_run_emit_set(m, ctx, ctx->emit_sets + MetaEmitLang_C, meta_kind_c_types);
+	metagen_run_emit_set(m, ctx, &ctx->emit, meta_kind_c_types);
 
 	result = meta_write_and_reset(m, out);
 
@@ -2534,23 +2534,6 @@ metagen_emit_matlab_code(MetaContext *ctx, Arena *arena)
 		}
 	}
 
-	////////////////////
-	// NOTE: emit files
-	{
-		MetaEmitOperationListSet *emit_set = ctx->emit_sets + MetaEmitLang_MATLAB;
-		for (da_count list = 0; list < emit_set->count; list++) {
-			MetaEmitOperationList *ops = emit_set->data + list;
-			str8 output = push_str8_from_parts(m->scratch, str8(""),
-			                                   str8(OUTPUT("matlab") OS_PATH_SEPARATOR "OGLBeamformer"),
-			                                   ops->filename, str8(".m"));
-			meta_push_line(m, matlab_file_header);
-			metagen_run_emit(m, ctx, ops, meta_kind_matlab_types);
-			result &= meta_write_and_reset(m, (c8 *)output.data);
-
-			arena_clear(m->scratch);
-		}
-	}
-
 	/////////////////////////
 	// NOTE(rnp): entities marked @MATLAB
 	{
@@ -2767,8 +2750,6 @@ metagen_emit_helper_library_header(MetaContext *ctx, Arena *arena)
 		arena_clear(m->scratch);
 	}
 
-	metagen_run_emit_set(m, ctx, ctx->emit_sets + MetaEmitLang_CLibrary, meta_kind_base_c_types);
-
 	meta_push_line(m, str8("// END GENERATED CODE\n"));
 
 	meta_push(m, base_header);
@@ -2817,8 +2798,6 @@ metagen_emit_helper_library_header(MetaContext *ctx, Arena *arena)
 		}
 
 		arena_clear(m->scratch);
-
-		metagen_run_emit_set(m, ctx, ctx->emit_sets + MetaEmitLang_CLibrary, meta_kind_base_c_types);
 
 		meta_push_line(m, str8("// END GENERATED CODE\n"));
 
