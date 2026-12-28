@@ -142,6 +142,8 @@ global char *g_argv0;
   #define STATIC_LIBRARY_BEGIN(name) "ar", "rc", name
 #endif
 
+#define s64 i64
+#define s32 i32
 #include "meta.c"
 
 #define shift(list, count) ((count)--, *(list)++)

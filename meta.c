@@ -7,7 +7,7 @@ typedef struct {
 } str8_list;
 
 function str8
-str8_chop(str8 *in, i64 count)
+str8_chop(str8 *in, s64 count)
 {
 	count = Clamp(count, 0, in->length);
 	str8 result = {.data = in->data, .length = count};
@@ -19,7 +19,7 @@ str8_chop(str8 *in, i64 count)
 function void
 str8_split(str8 str, str8 *left, str8 *right, u8 byte)
 {
-	i64 i;
+	s64 i;
 	for (i = 0; i < str.length; i++) if (str.data[i] == byte) break;
 
 	if (left) *left = (str8){.data = str.data, .length = i};
@@ -33,7 +33,7 @@ function str8
 str8_trim(str8 in)
 {
 	str8 result = in;
-	for (i64 i = 0; i < in.length && *result.data == ' '; i++) result.data++;
+	for (s64 i = 0; i < in.length && *result.data == ' '; i++) result.data++;
 	result.length -= result.data - in.data;
 	for (; result.length > 0 && result.data[result.length - 1] == ' '; result.length--);
 	return result;
@@ -73,7 +73,7 @@ typedef struct {
 	MetaExpansionConditionalArgumentKind kind;
 	union {
 		str8 *strings;
-		i64 number;
+		s64 number;
 	};
 } MetaExpansionConditionalArgument;
 
@@ -177,7 +177,7 @@ typedef struct {
 	u32    field_count;
 	u32    entry_count;
 	union {
-		i32 struct_info_id;
+		s32 struct_info_id;
 	};
 } MetaTable;
 
@@ -267,8 +267,8 @@ typedef struct {
 	MetaStructInfo info;
 
 	str8 *members;
-	i32  *type_ids;
-	i32  *elements;
+	s32  *type_ids;
+	s32  *elements;
 
 	MetaBuildStructMemberFlags *member_flags;
 
@@ -468,7 +468,7 @@ global jmp_buf  compiler_jmp_buf;
 	meta_error(); \
 } while (0)
 
-#define meta_entry_error(e, ...) meta_entry_error_column((e), (i32)(e)->location.column, __VA_ARGS__)
+#define meta_entry_error(e, ...) meta_entry_error_column((e), (s32)(e)->location.column, __VA_ARGS__)
 #define meta_entry_error_column(e, column, ...) do { \
 	meta_compiler_error_message((e)->location, __VA_ARGS__); \
 	meta_entry_print((e), 2 * (column), 0); \
@@ -484,7 +484,7 @@ global jmp_buf  compiler_jmp_buf;
 
 #define meta_entry_error_location(e, loc, ...) do { \
 	meta_compiler_error_message((loc), __VA_ARGS__); \
-	meta_entry_print((e), 1, (i32)(loc).column); \
+	meta_entry_print((e), 1, (s32)(loc).column); \
 	meta_error(); \
 } while (0)
 
@@ -496,7 +496,7 @@ meta_error(void)
 }
 
 function void
-meta_entry_print(MetaEntry *e, i32 indent, i32 caret)
+meta_entry_print(MetaEntry *e, s32 indent, s32 caret)
 {
 	const char *kind = meta_entry_kind_strings[e->kind];
 	if (e->kind == MetaEntryKind_BeginScope) kind = "{";
@@ -513,28 +513,28 @@ meta_entry_print(MetaEntry *e, i32 indent, i32 caret)
 				fprintf(stderr, "[");
 				for (u64 j = 0; j < a->count; j++) {
 					if (j != 0) fprintf(stderr, " ");
-					fprintf(stderr, "%.*s", (i32)a->strings[j].length, a->strings[j].data);
+					fprintf(stderr, "%.*s", (s32)a->strings[j].length, a->strings[j].data);
 				}
 				fprintf(stderr, "]");
 			} else {
-				fprintf(stderr, "%.*s", (i32)a->string.length, a->string.data);
+				fprintf(stderr, "%.*s", (s32)a->string.length, a->string.data);
 			}
 		}
 		fprintf(stderr, ")");
 	}
-	if (e->name.length) fprintf(stderr, " %.*s", (i32)e->name.length, e->name.data);
+	if (e->name.length) fprintf(stderr, " %.*s", (s32)e->name.length, e->name.data);
 
 	if (caret >= 0) fprintf(stderr, "\n%*s^", indent + caret, "");
 
 	fprintf(stderr, "\n");
 }
 
-function i64
-meta_lookup_string_slow(const str8 *strings, i64 string_count, str8 s)
+function s64
+meta_lookup_string_slow(const str8 *strings, s64 string_count, str8 s)
 {
 	// TODO(rnp): obviously this is slow
-	i64 result = -1;
-	for (i64 i = 0; i < string_count; i++) {
+	s64 result = -1;
+	for (s64 i = 0; i < string_count; i++) {
 		if (str8_equal(s, strings[i])) {
 			result = i;
 			break;
@@ -550,7 +550,7 @@ meta_entry_kind_from_string(str8 s)
 	read_only str8 kinds[] = {META_ENTRY_KIND_LIST};
 	#undef X
 	MetaEntryKind result = MetaEntryKind_Invalid;
-	i64 id = meta_lookup_string_slow(kinds + 1, countof(kinds) - 1, s);
+	s64 id = meta_lookup_string_slow(kinds + 1, countof(kinds) - 1, s);
 	if (id > 0) result = (MetaEntryKind)(id + 1);
 	return result;
 }
@@ -671,7 +671,7 @@ meta_parser_token(MetaParser *p)
 			str8 kind = meta_parser_extract_string(p);
 			p->u.kind = meta_entry_kind_from_string(kind);
 			if (p->u.kind == MetaEntryKind_Invalid) {
-				meta_compiler_error(p->p.location, "invalid keyword: @%.*s\n", (i32)kind.length, kind.data);
+				meta_compiler_error(p->p.location, "invalid keyword: @%.*s\n", (s32)kind.length, kind.data);
 			}
 		}break;
 		default:{}break;
@@ -695,7 +695,7 @@ meta_parser_unexpected_token(MetaParser *p, MetaParseToken t)
 {
 	meta_parser_restore(p);
 	str8 token_name = meta_parser_token_name(p, t);
-	meta_compiler_error(p->p.location, "unexpected token: %.*s\n", (i32)token_name.length, token_name.data);
+	meta_compiler_error(p->p.location, "unexpected token: %.*s\n", (s32)token_name.length, token_name.data);
 }
 
 function void
@@ -763,17 +763,17 @@ meta_parser_arguments(MetaParser *p, MetaEntry *e, Arena *arena)
 typedef struct {
 	MetaEntry *start;
 	MetaEntry *one_past_last;
-	i64 consumed;
+	s64 consumed;
 } MetaEntryScope;
 
 function MetaEntryScope
-meta_entry_extract_scope(MetaEntry *base, i64 entry_count)
+meta_entry_extract_scope(MetaEntry *base, s64 entry_count)
 {
 	assert(base->kind != MetaEntryKind_BeginScope && base->kind != MetaEntryKind_EndScope);
 	assert(entry_count > 0);
 
 	MetaEntryScope result = {.start = base + 1, .consumed = 1};
-	i64 sub_scope = 0;
+	s64 sub_scope = 0;
 	for (MetaEntry *e = result.start; result.consumed < entry_count; result.consumed++, e++) {
 		switch (e->kind) {
 		case MetaEntryKind_BeginScope:{ sub_scope++; }break;
@@ -863,7 +863,7 @@ meta_entry_argument_expected_(MetaEntry *e, str8 *args, u64 count)
 		fprintf(stderr, "  format: @%s(", meta_entry_kind_strings[e->kind]);
 		for EachIndex(count, it) {
 			if (it != 0) fprintf(stderr, ", ");
-			fprintf(stderr, "%.*s", (i32)args[it].length, args[it].data);
+			fprintf(stderr, "%.*s", (s32)args[it].length, args[it].data);
 		}
 		fprintf(stderr, ")\n");
 		meta_error();
@@ -955,12 +955,12 @@ meta_intern_entity(MetaContext *ctx, str8 name, MetaEntityKind kind, MetaEntityI
 		str8 old_kind = meta_entity_kind_names[ctx->entities.data[name_id].kind];
 		str8 new_kind = meta_entity_kind_names[kind];
 		meta_compiler_error_message(location, "attempting to redefine %.*s as kind %.*s\n",
-		                            (i32)name.length, name.data, (i32)new_kind.length, new_kind.data);
+		                            (s32)name.length, name.data, (s32)new_kind.length, new_kind.data);
 		meta_compiler_error_message(ctx->entities.data[name_id].location, "previously defined as kind %.*s\n",
-		                            (i32)old_kind.length, old_kind.data);
+		                            (s32)old_kind.length, old_kind.data);
 		meta_error();
 	} else if (name_id < ctx->entities.count && !allow_existing) {
-		meta_compiler_error_message(location, "redefinition of %.*s\n", (i32)name.length, name.data);
+		meta_compiler_error_message(location, "redefinition of %.*s\n", (s32)name.length, name.data);
 		meta_compiler_error_message(ctx->entities.data[name_id].location, "previously defined here\n");
 		meta_error();
 	} else {
@@ -1006,7 +1006,7 @@ meta_pack_constant(MetaContext *ctx, MetaEntry *e)
 	NumberConversion number = number_from_str8(value);
 	if (number.result != NumberConversionResult_Success || number.unparsed.length != 0) {
 		meta_compiler_error(e->location, "Invalid integer in definition of Constant '%.*s': %.*s\n",
-		                    (i32)e->name.length, e->name.data, (i32)value.length, value.data);
+		                    (s32)e->name.length, e->name.data, (s32)value.length, value.data);
 	}
 
 	MetaEntity *entity = meta_entity(ctx, entity_id);
@@ -1046,16 +1046,16 @@ meta_expand_table_entity_id(MetaContext *ctx, MetaEntry *e)
 
 	da_count result = meta_lookup_string_slow(ctx->entity_names.data, ctx->entity_names.count, table_name);
 
-	if (result < 0) meta_entry_error(e, "undefined table %.*s\n", (i32)table_name.length, table_name.data);
+	if (result < 0) meta_entry_error(e, "undefined table %.*s\n", (s32)table_name.length, table_name.data);
 
 	MetaEntity *table = ctx->entities.data + result;
 	if (!meta_entity_kind_is_table[table->kind]) {
 		str8 old_kind    = meta_entity_kind_names[table->kind];
 		str8 wanted_kind = meta_entity_kind_names[MetaEntityKind_Table];
 		meta_entry_error(e, "%.*s previously defined as %.*s but should be %.*s\n",
-		                 (i32)table_name.length,  table_name.data,
-		                 (i32)old_kind.length,    old_kind.data,
-		                 (i32)wanted_kind.length, wanted_kind.data);
+		                 (s32)table_name.length,  table_name.data,
+		                 (s32)old_kind.length,    old_kind.data,
+		                 (s32)wanted_kind.length, wanted_kind.data);
 	}
 
 	return result;
@@ -1078,8 +1078,8 @@ meta_expansion_string_split(str8 string, str8 *left, str8 *inner, str8 *remainde
 			while (s != e && *s != ')') s++;
 			if (s == e) {
 				meta_compiler_error_message(loc, "unterminated expansion in raw string:\n  %.*s\n",
-				                            (i32)string.length, string.data);
-				fprintf(stderr, "  %.*s^\n", (i32)(start - string.data), "");
+				                            (s32)string.length, string.data);
+				fprintf(stderr, "  %.*s^\n", (s32)(start - string.data), "");
 				meta_error();
 			}
 
@@ -1128,7 +1128,7 @@ meta_push_expansion_part(MetaContext *ctx, Arena *arena, MetaExpansionPartList *
 			/* TODO(rnp): fix this location to point directly at the field in the string */
 			str8 table_name = ctx->entity_names.data[da_index(table, &ctx->entities)];
 			meta_compiler_error(loc, "table \"%.*s\" does not contain member: %.*s\n",
-			                    (i32)table_name.length, table_name.data, (i32)string.length, string.data);
+			                    (s32)table_name.length, table_name.data, (s32)string.length, string.data);
 		}
 	}break;
 
@@ -1141,7 +1141,7 @@ meta_push_expansion_part(MetaContext *ctx, Arena *arena, MetaExpansionPartList *
 typedef	struct {
 	str8 s;
 	union {
-		i64  number;
+		s64  number;
 		str8 string;
 	};
 	str8 save;
@@ -1154,8 +1154,8 @@ typedef	struct {
 
 #define meta_expansion_expected(loc, e, g) \
 	meta_compiler_error(loc, "invalid expansion string: expected %.*s after %.*s\n", \
-	                    (i32)meta_expansion_token_strings[e].length, meta_expansion_token_strings[e].data, \
-	                    (i32)meta_expansion_token_strings[g].length, meta_expansion_token_strings[g].data)
+	                    (s32)meta_expansion_token_strings[e].length, meta_expansion_token_strings[e].data, \
+	                    (s32)meta_expansion_token_strings[g].length, meta_expansion_token_strings[g].data)
 
 #define META_EXPANSION_TOKEN_LIST \
 	X('|', Alignment) \
@@ -1269,7 +1269,7 @@ meta_expansion_end_conditional(MetaExpansionPart *ep, MetaExpansionParser *p, Me
 {
 	if (ep->conditional.rhs.kind != MetaExpansionConditionalArgumentKind_Invalid) {
 		meta_compiler_error(p->loc, "invalid expansion conditional: duplicate right hand expression: '%.*s'\n",
-		                    (i32)p->save.length, p->save.data);
+		                    (s32)p->save.length, p->save.data);
 	}
 	switch (token) {
 	case MetaExpansionToken_Number:{
@@ -1397,7 +1397,7 @@ meta_generate_expansion_set(MetaContext *ctx, Arena *arena, str8 expansion_strin
 				default:
 				{
 					meta_compiler_error(loc, "invalid nested %.*s in expansion string\n",
-					                    (i32)meta_expansion_token_strings[token].length,
+					                    (s32)meta_expansion_token_strings[token].length,
 					                    meta_expansion_token_strings[token].data);
 				}break;
 				}
@@ -1516,8 +1516,8 @@ meta_entity_reference_reference(MetaContext *ctx, str8 name, str8 scope_name, Me
 	return result;
 }
 
-function i64
-meta_pack_references(MetaContext *ctx, MetaEntry *entries, i64 entry_count, MetaEntityID parent,
+function s64
+meta_pack_references(MetaContext *ctx, MetaEntry *entries, s64 entry_count, MetaEntityID parent,
                      str8 scope_name, str8 prefix)
 {
 	MetaEntryScope scope = meta_entry_extract_scope(entries, entry_count);
@@ -1535,8 +1535,8 @@ meta_pack_references(MetaContext *ctx, MetaEntry *entries, i64 entry_count, Meta
 	return scope.consumed;
 }
 
-function i64
-meta_expand(MetaContext *ctx, MetaEntry *e, i64 entry_count, MetaEmitOperationList *ops)
+function s64
+meta_expand(MetaContext *ctx, MetaEntry *e, s64 entry_count, MetaEmitOperationList *ops)
 {
 	assert(e->kind == MetaEntryKind_Expand);
 
@@ -1586,7 +1586,7 @@ meta_expand(MetaContext *ctx, MetaEntry *e, i64 entry_count, MetaEmitOperationLi
 			if (fields.count != 2 && fields.count != 3) {
 				meta_compiler_error(row->location, "Invalid arguments in table expansion: '%.*s'\n"
 				                                   "Union expansion requires field names for member names, type names, "
-				                                   "and optionally element counts.\n", (i32)table_name.length, table_name.data);
+				                                   "and optionally element counts.\n", (s32)table_name.length, table_name.data);
 			}
 
 			MetaEntityKind entity_kind = row->kind == MetaEntryKind_Struct ? MetaEntityKind_Struct : MetaEntityKind_Union;
@@ -1621,8 +1621,8 @@ meta_expand(MetaContext *ctx, MetaEntry *e, i64 entry_count, MetaEmitOperationLi
 	return scope.consumed;
 }
 
-function i64
-meta_pack_emit(MetaContext *ctx, MetaEntry *e, i64 entry_count)
+function s64
+meta_pack_emit(MetaContext *ctx, MetaEntry *e, s64 entry_count)
 {
 	assert(e->kind == MetaEntryKind_Emit);
 
@@ -1651,7 +1651,7 @@ meta_pack_emit(MetaContext *ctx, MetaEntry *e, i64 entry_count)
 }
 
 function void
-meta_embed(MetaContext *ctx, MetaEntry *e, i64 entry_count)
+meta_embed(MetaContext *ctx, MetaEntry *e, s64 entry_count)
 {
 	assert(e->kind == MetaEntryKind_Embed);
 
@@ -1675,8 +1675,8 @@ meta_embed(MetaContext *ctx, MetaEntry *e, i64 entry_count)
 	op->string = str8("};");
 }
 
-function i64
-meta_pack_table_entity(MetaContext *ctx, MetaEntry *e, i64 entry_count, str8 name, MetaEntityID parent)
+function s64
+meta_pack_table_entity(MetaContext *ctx, MetaEntry *e, s64 entry_count, str8 name, MetaEntityID parent)
 {
 	MetaEntityKind entity_kind = MetaEntityKind_Nil;
 	switch (e->kind) {
@@ -1706,14 +1706,14 @@ meta_pack_table_entity(MetaContext *ctx, MetaEntry *e, i64 entry_count, str8 nam
 	DeferLoop(scratch = temp_begin(ctx->scratch), temp_end(scratch))
 	{
 		// NOTE(rnp): count expands
-		i64 expand_count = 0;
+		s64 expand_count = 0;
 		for (MetaEntry *row = scope.start; row != scope.one_past_last; row++)
 			if (row->kind == MetaEntryKind_Expand)
 				expand_count++;
 
 		// NOTE(rnp): extract expand tables
 		da_count *table_ids = 0;
-		i64 table_id_index = 0;
+		s64 table_id_index = 0;
 		if (expand_count > 0) {
 			table_ids = push_array(ctx->scratch, da_count, expand_count);
 			for (MetaEntry *row = scope.start; row != scope.one_past_last; row++)
@@ -1752,7 +1752,7 @@ meta_pack_table_entity(MetaContext *ctx, MetaEntry *e, i64 entry_count, str8 nam
 					meta_compiler_error_message(row->location, "invalid nested @%s: got: ", name);
 					meta_entry_print(row, 0, -1);
 					fprintf(stderr, "  expected: '@%s %.*s' or '@%s(array_count) %.*s'\n",
-					        name, (i32)row->name.length, row->name.data, name, (i32)row->name.length, row->name.data);
+					        name, (s32)row->name.length, row->name.data, name, (s32)row->name.length, row->name.data);
 					meta_error();
 				}
 				entries.count = 2;
@@ -1771,7 +1771,7 @@ meta_pack_table_entity(MetaContext *ctx, MetaEntry *e, i64 entry_count, str8 nam
 				fprintf(stderr, "  fields: [");
 				for (u64 i = 0; i < t->field_count; i++) {
 					if (i != 0) fprintf(stderr, " ");
-					fprintf(stderr, "%.*s", (i32)t->fields[i].length, t->fields[i].data);
+					fprintf(stderr, "%.*s", (s32)t->fields[i].length, t->fields[i].data);
 				}
 				fprintf(stderr, "]\n");
 				meta_error();
@@ -1861,11 +1861,11 @@ meta_pack_table_entity(MetaContext *ctx, MetaEntry *e, i64 entry_count, str8 nam
 	return scope.consumed;
 }
 
-function i64
-meta_pack_shader_common(MetaContext *ctx, MetaEntityID shader_id, MetaEntry *e, i64 entry_count, MetaEntityID group_entity_id)
+function s64
+meta_pack_shader_common(MetaContext *ctx, MetaEntityID shader_id, MetaEntry *e, s64 entry_count, MetaEntityID group_entity_id)
 {
 	assert(ctx->entities.data[shader_id.value].kind == MetaEntityKind_Shader);
-	i64 result = 0;
+	s64 result = 0;
 
 	switch(e->kind) {
 
@@ -1910,8 +1910,8 @@ meta_pack_shader_common(MetaContext *ctx, MetaEntityID shader_id, MetaEntry *e, 
 	return result;
 }
 
-function i64
-meta_pack_render_shader(MetaContext *ctx, MetaEntry *entries, i64 entry_count, MetaEntityID group_entity_id)
+function s64
+meta_pack_render_shader(MetaContext *ctx, MetaEntry *entries, s64 entry_count, MetaEntityID group_entity_id)
 {
 	assert(entries[0].kind == MetaEntryKind_RenderShader);
 
@@ -1948,8 +1948,8 @@ meta_pack_render_shader(MetaContext *ctx, MetaEntry *entries, i64 entry_count, M
 	return scope.consumed;
 }
 
-function i64
-meta_pack_compute_shader(MetaContext *ctx, MetaEntry *entries, i64 entry_count, MetaEntityID group_entity_id)
+function s64
+meta_pack_compute_shader(MetaContext *ctx, MetaEntry *entries, s64 entry_count, MetaEntityID group_entity_id)
 {
 	assert(entries[0].kind == MetaEntryKind_Shader);
 
@@ -1978,8 +1978,8 @@ meta_pack_compute_shader(MetaContext *ctx, MetaEntry *entries, i64 entry_count, 
 }
 
 
-function i64
-meta_pack_shader_group(MetaContext *ctx, MetaEntry *entries, i64 entry_count)
+function s64
+meta_pack_shader_group(MetaContext *ctx, MetaEntry *entries, s64 entry_count)
 {
 	assert(entries->kind == MetaEntryKind_ShaderGroup);
 
@@ -2003,15 +2003,15 @@ meta_pack_shader_group(MetaContext *ctx, MetaEntry *entries, i64 entry_count)
 	return scope.consumed;
 }
 
-function i32
+function s32
 meta_struct_member_elements(MetaContext *ctx, MetaStruct *s, u32 member)
 {
 	assert(member < s->info.member_count);
-	i32 result = s->elements[member];
+	s32 result = s->elements[member];
 	if (s->member_flags[member] & MetaBuildStructMemberFlag_ReferenceElements)
-		result = (i32)meta_entity(ctx, (MetaEntityID){result})->constant.U64;
+		result = (s32)meta_entity(ctx, (MetaEntityID){result})->constant.U64;
 	if (s->member_flags[member] & MetaBuildStructMemberFlag_EnumerationCount)
-		result = (i32)meta_entity(ctx, (MetaEntityID){result})->table.entry_count;
+		result = (s32)meta_entity(ctx, (MetaEntityID){result})->table.entry_count;
 	return result;
 }
 
@@ -2045,7 +2045,7 @@ meta_load_context(Arena *arena, char *filename)
 
 	MetaEntryStack entries = meta_entry_stack_from_file(ctx->arena, filename);
 
-	for (i64 i = 0; i < entries.count; i++) {
+	for (s64 i = 0; i < entries.count; i++) {
 		MetaEntry *e = entries.data + i;
 
 		switch (e->kind) {
@@ -2140,7 +2140,7 @@ meta_load_context(Arena *arena, char *filename)
 			if (e->reference.resolved_id.value == 0) {
 				meta_compiler_error_message(e->location, "undefined reference%s to '%.*s'\n",
 				                            r->reference_count > 1? "s" : "",
-				                            (i32)r->reference_name.length, r->reference_name.data);
+				                            (s32)r->reference_name.length, r->reference_name.data);
 				if (r->reference_count > 1)
 					meta_compiler_message("  referenced in %d other places\n", r->reference_count - 1);
 				error = 1;
@@ -2188,8 +2188,8 @@ meta_load_context(Arena *arena, char *filename)
 					s->info.flags = MetaStructFlag_Union;
 
 				s->member_flags = push_array(ctx->arena, MetaBuildStructMemberFlags, s->info.member_count);
-				s->elements     = push_array_no_zero(ctx->arena, i32, s->info.member_count);
-				s->type_ids     = push_array_no_zero(ctx->arena, i32, s->info.member_count);
+				s->elements     = push_array_no_zero(ctx->arena, s32, s->info.member_count);
+				s->type_ids     = push_array_no_zero(ctx->arena, s32, s->info.member_count);
 				memory_clear(s->type_ids, -1, sizeof(*s->type_ids) * s->info.member_count);
 				memory_clear(s->elements, -1, sizeof(*s->elements) * s->info.member_count);
 			}
@@ -2208,12 +2208,12 @@ meta_load_context(Arena *arena, char *filename)
 
 					if (s->type_ids[member] == -1 && meta_struct_allow_references[kind_it]) {
 						s->member_flags[member] = MetaBuildStructMemberFlag_ReferenceType;
-						i64 id = meta_lookup_string_slow(ctx->entity_names.data, ctx->entity_names.count, types[member]);
+						s64 id = meta_lookup_string_slow(ctx->entity_names.data, ctx->entity_names.count, types[member]);
 						if (id >= 0) {
 							MetaEntityKind kind = ctx->entities.data[id].kind;
 							if (!meta_entity_kind_struct_reference_target[kind]) {
 								meta_compiler_error(e->location, "struct '%.*s' references entity '%.*s' which is not a valid struct member\n",
-								                    (i32)s->info.name.length, s->info.name.data, (i32)types[member].length, types[member].data);
+								                    (s32)s->info.name.length, s->info.name.data, (s32)types[member].length, types[member].data);
 							}
 							if (ctx->entities.data[id].kind == MetaEntityKind_Union)
 								s->info.flags |= MetaStructFlag_ContainsUnion;
@@ -2223,7 +2223,7 @@ meta_load_context(Arena *arena, char *filename)
 
 					if (s->type_ids[member] == -1) {
 						meta_compiler_error(e->location, "struct '%.*s' references undefined type '%.*s'\n",
-						                    (i32)s->info.name.length, s->info.name.data, (i32)types[member].length, types[member].data);
+						                    (s32)s->info.name.length, s->info.name.data, (s32)types[member].length, types[member].data);
 					}
 				}
 			}
@@ -2250,7 +2250,7 @@ meta_load_context(Arena *arena, char *filename)
 							s->member_flags[member] |= MetaBuildStructMemberFlag_ReferenceElements;
 						}
 
-						i64 id = meta_lookup_string_slow(ctx->entity_names.data, ctx->entity_names.count, ref_name);
+						s64 id = meta_lookup_string_slow(ctx->entity_names.data, ctx->entity_names.count, ref_name);
 						if (id >= 0) {
 							MetaEntity *ee = ctx->entities.data + id;
 							b32 valid = ee->kind == MetaEntityKind_Enumeration ||
@@ -2259,9 +2259,9 @@ meta_load_context(Arena *arena, char *filename)
 								// TODO(rnp): point at correct member
 								meta_compiler_error(e->location, "struct '%.*s': element count for field '%.*s'"
 								                                 "references '%.*s' which is not an integer constant\n",
-								                    (i32)s->info.name.length, s->info.name.data,
-								                    (i32)s->members[member].length, s->members[member].data,
-								                    (i32)elements[member].length, elements[member].data);
+								                    (s32)s->info.name.length, s->info.name.data,
+								                    (s32)s->members[member].length, s->members[member].data,
+								                    (s32)elements[member].length, elements[member].data);
 							}
 							s->elements[member] = id;
 						}
@@ -2272,8 +2272,8 @@ meta_load_context(Arena *arena, char *filename)
 
 					if (s->elements[member] == -1) {
 						meta_compiler_error(e->location, "struct '%.*s': element count for field '%.*s' could not be determined\n",
-						                    (i32)s->info.name.length, s->info.name.data,
-						                    (i32)s->members[member].length, s->members[member].data);
+						                    (s32)s->info.name.length, s->info.name.data,
+						                    (s32)s->members[member].length, s->members[member].data);
 					}
 				}
 			}
@@ -2295,7 +2295,7 @@ meta_load_context(Arena *arena, char *filename)
 					if (type_reference) {
 						MetaEntity *ref = ctx->entities.data + s->type_ids[member];
 						if (ref->kind == MetaEntityKind_Enumeration || ref->kind == MetaEntityKind_Flags) {
-							i64 limit = ref->kind == MetaEntityKind_Flags ? 32 : U32_MAX;
+							s64 limit = ref->kind == MetaEntityKind_Flags ? 32 : U32_MAX;
 							if (ref->table.entry_count < limit) member_size = sizeof(u32);
 							else                                member_size = sizeof(u64);
 						} else {
@@ -2326,7 +2326,7 @@ meta_load_context(Arena *arena, char *filename)
 				MetaStruct *s = ctx->struct_infos + structure;
 				if (s->info.size == (u32)-1) {
 					meta_compiler_error(s->location, "storage size for struct '%.*s' could not be determined\n",
-					                    (i32)s->info.name.length, s->info.name.data);
+					                    (s32)s->info.name.length, s->info.name.data);
 				}
 			}
 		}
