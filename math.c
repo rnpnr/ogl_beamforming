@@ -940,7 +940,7 @@ hsv_to_rgb(v4 hsv)
 	 * k(n)      = fmod((n + H * 6), 6)
 	 * (R, G, B) = (f(n = 5), f(n = 3), f(n = 1))
 	 */
-	alignas(16) f32 nval[4] = {5.0f, 3.0f, 1.0f, 0.0f};
+	alignment(16) f32 nval[4] = {5.0f, 3.0f, 1.0f, 0.0f};
 	f32x4 n   = load_f32x4(nval);
 	f32x4 H   = dup_f32x4(hsv.x);
 	f32x4 S   = dup_f32x4(hsv.y);

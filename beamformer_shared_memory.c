@@ -163,7 +163,7 @@ beamform_work_queue_pop(BeamformWorkQueue *q)
 {
 	BeamformWork *result = 0;
 
-	static_assert(IsPowerOfTwo(countof(q->work_items)), "queue capacity must be a power of 2");
+	static_assert(IsPowerOfTwo(countof(q->work_items)));
 	u64 val  = atomic_load_u64(&q->queue);
 	u64 mask = countof(q->work_items) - 1;
 	u64 widx = val       & mask;
@@ -186,7 +186,7 @@ beamform_work_queue_push(BeamformWorkQueue *q)
 {
 	BeamformWork *result = 0;
 
-	static_assert(IsPowerOfTwo(countof(q->work_items)), "queue capacity must be a power of 2");
+	static_assert(IsPowerOfTwo(countof(q->work_items)));
 	u64 val  = atomic_load_u64(&q->queue);
 	u64 mask = countof(q->work_items) - 1;
 	u64 widx = val        & mask;
@@ -380,7 +380,7 @@ function BeamformerDataDescriptor
 beamformer_data_descriptor_for_compute_parameters(BeamformerComputeParameters *cp)
 {
 	static_assert(offsetof(BeamformerComputeParameters, emission_parameters) == 0 &&
-	              offsetof(BeamformerParameterSet, emission_parameters) == 0, "go fix callers");
+	              offsetof(BeamformerParameterSet, emission_parameters) == 0 && "go fix callers");
 
 	BeamformerDataDescriptor result = {0};
 	result.layout        = BeamformerDataLayout_ChannelEventSample;

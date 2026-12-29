@@ -239,7 +239,7 @@ typedef RENDERDOC_START_FRAME_CAPTURE_FN(renderdoc_start_frame_capture_fn);
 #define RENDERDOC_END_FRAME_CAPTURE_FN(name) b32 name(void *instance_handle, i64 window_handle)
 typedef RENDERDOC_END_FRAME_CAPTURE_FN(renderdoc_end_frame_capture_fn);
 
-typedef alignas(16) u8 RenderDocAPI[216];
+typedef alignment(16) u8 RenderDocAPI[216];
 #define RENDERDOC_API_FN_ADDR(a, offset) (*(i64 *)((*a) + offset))
 #define RENDERDOC_START_FRAME_CAPTURE(a) (renderdoc_start_frame_capture_fn *)RENDERDOC_API_FN_ADDR(a, 152)
 #define RENDERDOC_END_FRAME_CAPTURE(a)   (renderdoc_end_frame_capture_fn *)  RENDERDOC_API_FN_ADDR(a, 168)
@@ -395,7 +395,7 @@ typedef struct {
 	ComputeTimingInfoKind kind;
 	union {
 		struct {
-			static_assert(BeamformerShaderKind_Count <= U16_MAX, "");
+			static_assert(BeamformerShaderKind_Count <= U16_MAX);
 			u16 shader;
 			u16 shader_slot;
 		};
@@ -445,12 +445,12 @@ typedef struct {
 
 	u16                       compute_plan_index;
 
-	static_assert(BeamformerContrastMode_Count      <= U8_MAX,  "");
-	static_assert(BeamformerViewPlaneTag_Count      <= U8_MAX,  "");
-	static_assert(BeamformerDataKind_Count          <= U8_MAX,  "");
-	static_assert(BeamformerAcquisitionKind_Count   <= U16_MAX, "");
-	static_assert(BeamformerParameterRegistersCount <= U16_MAX, "");
-	static_assert(BeamformerMaxAcquisitionCount     <= U16_MAX, "");
+	static_assert(BeamformerContrastMode_Count      <= U8_MAX);
+	static_assert(BeamformerViewPlaneTag_Count      <= U8_MAX);
+	static_assert(BeamformerDataKind_Count          <= U8_MAX);
+	static_assert(BeamformerAcquisitionKind_Count   <= U16_MAX);
+	static_assert(BeamformerParameterRegistersCount <= U16_MAX);
+	static_assert(BeamformerMaxAcquisitionCount     <= U16_MAX);
 } BeamformerFrame;
 
 /* NOTE(rnp): backing storage for beamformed frames. The amount of backlog frames
@@ -612,7 +612,7 @@ struct BeamformerUIPanel {
 		BeamformerUIBlinker live_imaging_save_button_blinker;
 
 		struct {
-			static_assert((BeamformerParameterRegistersCount - 1) <= U8_MAX, "");
+			static_assert((BeamformerParameterRegistersCount - 1) <= U8_MAX);
 			u8 compute_plan_index;
 			b8 expand_emission;
 			b8 expand_coordinate[2];

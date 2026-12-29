@@ -296,7 +296,7 @@ entry_point(i32 argc, char *argv[])
 		send_frame(data, &raw_description);
 	} else {
 		BeamformerComputeStatsTable stats = {0};
-		for (i64 i = 0; i < countof(decode_transmit_counts); i++) {
+		for (u64 i = 0; i < countof(decode_transmit_counts); i++) {
 			u32 transmit_count = decode_transmit_counts[i];
 			f32 time = execute_study(&options, transmit_count, data);
 			if (options.dump) {

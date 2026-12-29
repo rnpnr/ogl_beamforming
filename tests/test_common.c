@@ -80,7 +80,7 @@ beamformer_parameter_set_equip_emission(BeamformerParameterSet *bp, u8 *raw, i32
 	}break;
 
 	InvalidDefaultCase;
-	static_assert(ZBP_EmissionKind_Count == (ZBP_EmissionKind_Chirp + 1), "");
+	static_assert(ZBP_EmissionKind_Count == (ZBP_EmissionKind_Chirp + 1));
 	}
 }
 

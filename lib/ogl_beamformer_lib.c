@@ -227,7 +227,7 @@ beamformer_check_shared_memory_region(void)
 function u64
 beamformer_shared_memory_make_handle(BeamformerSharedMemoryHandleKind kind, u64 payload)
 {
-	static_assert(BeamformerSharedMemoryHandleKind_Count <= U16_MAX, "");
+	static_assert(BeamformerSharedMemoryHandleKind_Count <= U16_MAX);
 	u64 result = ((u64)kind << 48ull) | (payload & 0x0000ffffffffffffull);
 	return result;
 }
@@ -520,7 +520,7 @@ beamformer_parameter_set_try_commit(const BeamformerParameterSet *ps, u32 regist
 	BeamformerParameterSetFlat sf[1] = {{beamformer_parameter_set_dynamic_field_init_literal}};
 
 	static_assert(offsetof(BeamformerParameterSetFlat, readi_group_count) + sizeof(sf->readi_group_count)
-	              == sizeof(BeamformerLibraryComputeParameters), "Hey Stinky!");
+	              == sizeof(BeamformerLibraryComputeParameters) && "Hey Stinky!");
 	memory_copy(sf, ps, sizeof(BeamformerLibraryComputeParameters));
 
 	u32 offset = AlignUpPowerOfTwo(sizeof(BeamformerParameterSetFlat), 16);
@@ -592,7 +592,7 @@ beamformer_parameter_set_try_commit(const BeamformerParameterSet *ps, u32 regist
 		reg->release_requested = 0;
 
 		BeamformerParameterSetFlat *nf = beamformer_shared_memory_allocation_pointer(sm, transient_handle);
-		static_assert(sizeof(*sf) == sizeof(*nf), "");
+		static_assert(sizeof(*sf) == sizeof(*nf));
 		memory_copy(nf, sf, sizeof(*nf));
 
 		nf->row_receive_count = row_receive_count;
@@ -620,7 +620,7 @@ beamformer_parameter_set_try_commit(const BeamformerParameterSet *ps, u32 regist
 			BeamformerParameterRegisterData pd = beamformer_parameter_register_data(sm, reg);
 			memory_copy(pd.channel_mapping, ps->channel_mapping, sizeof(*ps->channel_mapping) * dd.dimensions.E[BeamformerRFDimension_Channels]);
 
-			static_assert(BeamformerRCAOrientation_Rows == 1 && BeamformerRCAOrientation_Columns == 2, "");
+			static_assert(BeamformerRCAOrientation_Rows == 1 && BeamformerRCAOrientation_Columns == 2);
 			reg->row_channel_count = ps->transducer_channel_count[BeamformerRCAOrientation_Rows - 1];
 
 			// NOTE(rnp): build acquisition table
@@ -765,7 +765,7 @@ typedef BEAMFORMER_REDUCE_A1S2_CONTRAST_FN(beamformer_reduce_a1s2_contrast_fn);
 	X(f32) \
 	X(f16) \
 
-static_assert(BeamformerDataKind_Float16Complex == (BeamformerDataKind_Count - 1), "");
+static_assert(BeamformerDataKind_Float16Complex == (BeamformerDataKind_Count - 1));
 
 #define X(type, ...) \
 function no_inline BEAMFORMER_REDUCE_A1S2_CONTRAST_FN(beamformer_reduce_a1s2_contrast_##type) \
@@ -805,7 +805,7 @@ beamformer_push_data_a1s2(BeamformerPushDataInfo info, u32 flat_sample_count, Be
 		[BeamformerDataKind_Float16]        = 2,
 		[BeamformerDataKind_Float16Complex] = 2,
 	};
-	static_assert(BeamformerDataKind_Float16Complex == (BeamformerDataKind_Count - 1), "");
+	static_assert(BeamformerDataKind_Float16Complex == (BeamformerDataKind_Count - 1));
 
 	local_persist beamformer_reduce_a1s2_contrast_fn *reduce_a1s2_fn_table[] = {
 		#define X(type, ...) beamformer_reduce_a1s2_contrast_##type,

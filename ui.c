@@ -358,7 +358,7 @@ typedef struct {
 	v2    current_mouse;
 	v2    last_mouse;
 	u64   input_consumed[countof(((BeamformerInput *)0)->event_queue) / 64];
-	static_assert(countof(((BeamformerInput *)0)->event_queue) % 64 == 0, "");
+	static_assert(countof(((BeamformerInput *)0)->event_queue) % 64 == 0);
 
 	Font font;
 	Font small_font;
@@ -1546,7 +1546,7 @@ ui_text_input_end(void)
 
 	tis->cursor = tis->mark = 0;
 	tis->last_count = tis->count;
-	tis->count      = Min(new_input_string.length, countof(tis->buffer));
+	tis->count      = Min(new_input_string.length, (i64)countof(tis->buffer));
 	tis->numeric    = (next_node->flags & UINodeFlag_TextInputNumeric) != 0;
 	memory_copy(tis->last_buffer, tis->buffer, tis->last_count);
 	memory_copy(tis->buffer, new_input_string.data, tis->count);
@@ -3808,7 +3808,7 @@ ui_build_live_imaging_controls(BeamformerUIPanel *panel)
 			if (lip->save_enabled) {
 				ui_label(str8("File Name Tag:"));
 				str8 save_name  = (str8){.data = (u8 *)lip->save_name_tag,
-				                         .length = Clamp(lip->save_name_tag_length, 0, countof(lip->save_name_tag))};
+				                         .length = Clamp(lip->save_name_tag_length, 0, (i64)countof(lip->save_name_tag))};
 
 
 				v4  save_text_colour = FG_COLOUR;
@@ -3835,7 +3835,7 @@ ui_build_live_imaging_controls(BeamformerUIPanel *panel)
 
 					if (signal.flags & UISignalFlag_TextCommit) {
 						str8 string = signal.string;
-						lip->save_name_tag_length = Min(string.length, countof(lip->save_name_tag));
+						lip->save_name_tag_length = Min(string.length, (i64)countof(lip->save_name_tag));
 						memory_copy(lip->save_name_tag, string.data, lip->save_name_tag_length);
 						atomic_or_u32(&beamformer_context->shared_memory->live_imaging_dirty_flags,
 						              BeamformerLiveImagingDirtyFlags_SaveNameTag);
@@ -5285,7 +5285,7 @@ ui_init(BeamformerCtx *ctx, Arena *store)
 			15, 0,  3
 		};
 
-		static_assert(countof(unit_cube_normals) == countof(unit_cube_vertices), "");
+		static_assert(countof(unit_cube_normals) == countof(unit_cube_vertices));
 
 		RenderModel *rm = &ui->unit_cube_model;
 		rm->vertex_count   = countof(unit_cube_vertices) / 4;

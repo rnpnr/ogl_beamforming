@@ -275,7 +275,7 @@ os_create_thread(const char *name, void *user_context, os_thread_entry_point_fn 
 	if (name) {
 		char buffer[16];
 		str8 name_str = str8_from_c_str((char *)name);
-		u64  length   = (u64)Clamp(name_str.length, 0, countof(buffer) - 1);
+		u64  length   = (u64)Clamp(name_str.length, 0, (i64)countof(buffer) - 1);
 		memory_copy(buffer, (char *)name, length);
 		buffer[length] = 0;
 		pthread_setname_np(thread, buffer);

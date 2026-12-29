@@ -273,7 +273,7 @@ load_platform_libraries(void)
 function void
 dispatch_file_watch_events(void *beamformer)
 {
-	local_persist alignas(16) u8 mem[KB(4)];
+	local_persist alignment(16) u8 mem[KB(4)];
 	struct inotify_event *event;
 
 	u64 current_time = os_timer_count();

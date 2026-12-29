@@ -335,7 +335,7 @@ beamformer_compute_plan_intern_parameter_set(BeamformerComputePlan *cp, Beamform
 
 	static_assert(offsetof(BeamformerComputeParameters, emission_parameters) == 0 &&
 	              offsetof(BeamformerComputeParameters, emission_parameters)
-	              == offsetof(BeamformerParameterSetFlat, emission_parameters), "");
+	              == offsetof(BeamformerParameterSetFlat, emission_parameters));
 	memory_copy(&cp->compute_parameters, fs, sizeof(cp->compute_parameters));
 
 	cp->compute_parameters.output_points.xyz = das_valid_points(fs->output_points.xyz);
@@ -411,7 +411,7 @@ beamformer_gpu_buffer_from_frame(BeamformerFrame *frame)
 function u64
 beamformer_frame_byte_size(iv3 points, BeamformerDataKind kind)
 {
-	static_assert(IsPowerOfTwo(BeamformerFrameAlignment), "");
+	static_assert(IsPowerOfTwo(BeamformerFrameAlignment));
 	u64 result = points.x * points.y * points.z * beamformer_data_kind_byte_size[kind];
 	result = AlignUpPowerOfTwo(result, BeamformerFrameAlignment);
 	return result;
@@ -959,7 +959,7 @@ beamformer_compute_plan_commit(BeamformerComputePlan *cp, Arena *scratch)
 				db->OutputSizeY           = params->output_points.y;
 				db->OutputSizeZ           = params->output_points.z;
 
-				static_assert(BeamformerRCAOrientation_None == 0 && BeamformerRCAOrientation_Rows == 1, "");
+				static_assert(BeamformerRCAOrientation_None == 0 && BeamformerRCAOrientation_Rows == 1);
 				db->RowChannelCount    = params->transducer_channel_count[BeamformerRCAOrientation_Rows - 1];
 				db->ColumnChannelCount = params->transducer_channel_count[BeamformerRCAOrientation_Columns - 1];
 				db->RowTileCount       = params->transducer_tile_count[BeamformerRCAOrientation_Rows - 1];
@@ -1512,7 +1512,7 @@ complete_queue(BeamformerCtx *ctx, BeamformWorkQueue *q, Arena *arena)
 			post_sync_barrier(ctx->shared_memory, BeamformerSharedMemoryLockKind_DispatchCompute);
 
 			u32 dirty_programs = atomic_swap_u32(&cp->dirty_programs, 0);
-			static_assert(BeamformerMaxComputeShaderStages <= 32, "");
+			static_assert(BeamformerMaxComputeShaderStages <= 32);
 			if unlikely(dirty_programs) {
 				for EachBit(dirty_programs, slot) {
 					assert(slot < BeamformerMaxComputeShaderStages);

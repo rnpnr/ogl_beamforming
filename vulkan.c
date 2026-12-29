@@ -115,7 +115,7 @@ struct VulkanEntity {
 	} as;
 };
 
-typedef alignas(64) struct {
+typedef alignment(64) struct {
 	i32 lock;
 
 	u16     queue_family;
@@ -126,9 +126,9 @@ typedef alignas(64) struct {
 
 	VkPipelineStageFlags2 pipeline_stage_flags;
 } VulkanQueue;
-static_assert(alignof(VulkanQueue) == 64, "VulkanQueue must be placed on its own cacheline");
+static_assert(alignof(VulkanQueue) == 64 && "VulkanQueue must be placed on its own cacheline");
 
-typedef alignas(64) struct {
+typedef alignment(64) struct {
 	i32             lock;
 	u32             next_command_buffer_index;
 
@@ -166,8 +166,8 @@ typedef struct {
 		u8              gpu_heap_index;
 		i8              memory_type_indices[VulkanMemoryKind_Count];
 		b8              memory_host_coherent[VulkanMemoryKind_Count];
-		static_assert(VK_MAX_MEMORY_HEAPS < I8_MAX, "");
-		static_assert(VK_MAX_MEMORY_TYPES < U8_MAX, "");
+		static_assert(VK_MAX_MEMORY_HEAPS < I8_MAX);
+		static_assert(VK_MAX_MEMORY_TYPES < U8_MAX);
 	} memory_info;
 
 	VulkanCommandPool *command_pools[GPUTimeline_Count];
@@ -1155,7 +1155,7 @@ vk_load_instance(Arena *arena, Stream *err)
 	u32 enabled_instance_extensions_count = 0;
 	const char *enabled_instance_extensions[countof(vk_required_instance_extensions) + countof(vk_instance_debug_extensions)];
 
-	static_assert(countof(vk_required_instance_extensions) == 0, "");
+	static_assert(countof(vk_required_instance_extensions) == 0);
 	//for EachElement(vk_required_instance_extensions, it)
 	//	enabled_instance_extensions[enabled_instance_extensions_count++] = vk_required_instance_extensions[it];
 

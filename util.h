@@ -47,22 +47,11 @@
 
 #define arg_list(type, ...) (type []){__VA_ARGS__}, sizeof((type []){__VA_ARGS__}) / sizeof(type)
 
-#if COMPILER_MSVC
-  #define thread_static __declspec(thread)
-#elif COMPILER_CLANG || COMPILER_GCC
-  #define thread_static __thread
-#else
-  #error thread_static not defined for this compiler
-#endif
-
 #if C_VERSION >= 23
   #define C23_GUARD(...) __VA_ARGS__
 #else
   #define C23_GUARD(...)
 #endif
-
-#define alignof       _Alignof
-#define static_assert _Static_assert
 
 /* NOTE: garbage to get the prepocessor to properly stringize the value of a macro */
 #define str_(...) #__VA_ARGS__
@@ -153,7 +142,7 @@ typedef enum {
 } Axis2;
 #define axis2_flip(v) (!(v))
 
-typedef alignas(16) union {
+typedef alignment(16) union {
 	u8    U8[16];
 	u16   U16[8];
 	u32   U32[4];

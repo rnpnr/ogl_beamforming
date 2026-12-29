@@ -9,13 +9,42 @@
 #define global        static
 #define local_persist static
 
-#ifndef asm
-#define asm __asm__
+#if COMPILER_MSVC
+  #define thread_static __declspec(thread)
+#elif COMPILER_CLANG || COMPILER_GCC
+  #define thread_static __thread
+#else
+  #error thread_static not defined for this compiler
 #endif
 
-#ifndef typeof
-#define typeof __typeof__
+#ifndef asm
+  #define asm __asm__
 #endif
+
+// NOTE(rnp): C29 will have _Countof with #define countof _Countof in <stdcountof.h>
+#ifndef countof
+  #define countof(a)       (sizeof(a) / sizeof(*a))
+#endif
+
+#if C_VERSION >= 23
+  #define no_return        [[noreturn]]
+#else
+  #define alignof          _Alignof
+  #define static_assert(c) _Static_assert((c), "")
+  #define typeof           __typeof__
+
+  #if COMPILER_MSVC
+    #define unreachable()  __assume(0)
+    #define no_return      __declspec(noreturn)
+  #else
+    #define unreachable()  __builtin_unreachable()
+    #define no_return      __attribute__((noreturn))
+  #endif
+#endif
+
+#define KB(a)              ((u64)(a) << 10ULL)
+#define MB(a)              ((u64)(a) << 20ULL)
+#define GB(a)              ((u64)(a) << 30ULL)
 
 #define assert_always(c) do { if (!(c)) debugbreak(); } while (0)
 
@@ -43,14 +72,9 @@
 #endif
 #define read_only static const
 
-#if !defined(countof)
-  #define countof(a)     (i64)(sizeof(a) / sizeof(*a))
-#endif
-
 #if COMPILER_MSVC
-  #define alignas(n)     __declspec(align(n))
+  #define alignment(n)   __declspec(align(n))
   #define pack_struct(s) __pragma(pack(push, 1)) s __pragma(pack(pop))
-  #define no_return      __declspec(noreturn)
 
   #define likely(x)      (x)
   #define unlikely(x)    (x)
@@ -59,7 +83,6 @@
 
   #define assume(x)      __assume(x)
   #define debugbreak()   __debugbreak()
-  #define unreachable()  __assume(0)
 
   #if ARCH_ARM64
     #define cpu_yield()   __yield()
@@ -91,9 +114,8 @@
   #define sqrt_f64(a)     sqrt(a)
 
 #else
-  #define alignas(n)       __attribute__((aligned(n)))
+  #define alignment(n)     __attribute__((aligned(n)))
   #define pack_struct(s) s __attribute__((packed))
-  #define no_return        __attribute__((noreturn))
 
   #define likely(x)        (__builtin_expect(!!(x), 1))
   #define unlikely(x)      (__builtin_expect(!!(x), 0))
@@ -112,7 +134,6 @@
   #if !defined(assume)
     #define assume(x)      if (!(x)) unreachable()
   #endif
-  #define unreachable()    __builtin_unreachable()
   #if ARCH_ARM64
     /* TODO? debuggers just loop here forever and need a manual PC increment (step over) */
     #define debugbreak()   asm volatile ("brk 0xf000")
@@ -148,10 +169,6 @@
 
   #define popcount_u64(a) (u64)__builtin_popcountll(a)
 #endif
-
-#define KB(a)            ((u64)(a) << 10ULL)
-#define MB(a)            ((u64)(a) << 20ULL)
-#define GB(a)            ((u64)(a) << 30ULL)
 
 #if COMPILER_MSVC
 
