@@ -56,7 +56,7 @@ typedef struct {
 
 BASE_EXPORT OSSystemInfo * os_system_info(void);
 
-BASE_EXPORT void no_return os_exit(i32 code);
+BASE_EXPORT no_return void os_exit(i32 code);
 
 BASE_EXPORT void *         os_memory_reserve(u64 size);
 BASE_EXPORT void           os_memory_release(void *base, u64 size);

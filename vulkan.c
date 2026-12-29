@@ -834,8 +834,8 @@ vk_graphics_pipeline_from_infos(Arena *arena, GPUShaderCreateInfo *infos, u32 co
 			[GPUShaderKind_Mesh]     = str8_comp("Mesh Module"),
 			[GPUShaderKind_Fragment] = str8_comp("Fragment Module"),
 		};
-		assert(infos[0].kind < countof(extras));
-		assert(infos[1].kind < countof(extras));
+		assert((u64)infos[0].kind < countof(extras));
+		assert((u64)infos[1].kind < countof(extras));
 
 		vk_label_object(PIPELINE,        result.pipeline, infos[0].name, str8("Pipeline"));
 		vk_label_object(PIPELINE_LAYOUT, result.layout,   infos[0].name, str8("Pipeline Layout"));

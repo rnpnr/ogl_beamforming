@@ -26,20 +26,22 @@
   #define countof(a)       (sizeof(a) / sizeof(*a))
 #endif
 
-#if C_VERSION >= 23
-  #define no_return        [[noreturn]]
-#else
+#if C_VERSION < 23
   #define alignof          _Alignof
   #define static_assert(c) _Static_assert((c), "")
   #define typeof           __typeof__
 
   #if COMPILER_MSVC
     #define unreachable()  __assume(0)
-    #define no_return      __declspec(noreturn)
   #else
     #define unreachable()  __builtin_unreachable()
-    #define no_return      __attribute__((noreturn))
   #endif
+#endif
+
+#if COMPILER_MSVC
+  #define no_return        __declspec(noreturn)
+#else
+  #define no_return        __attribute__((noreturn))
 #endif
 
 #define KB(a)              ((u64)(a) << 10ULL)

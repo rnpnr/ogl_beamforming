@@ -96,7 +96,7 @@ os_reserve_region_locks(void)
 function str8
 os_open_shared_memory_area(char *name)
 {
-	struct alignas(16) {
+	struct alignment(16) {
 		void *BaseAddress;
 		void *AllocationBase;
 		u32   AllocationProtect;
@@ -203,7 +203,7 @@ beamformer_error_string(BeamformerLibErrorKind kind)
 	#define X(type, num, string) string,
 	local_persist const char *error_string_table[] = {BEAMFORMER_LIB_ERRORS "invalid error kind"};
 	#undef X
-	return error_string_table[Min(kind, countof(error_string_table) - 1)];
+	return error_string_table[Min((u64)kind, countof(error_string_table) - 1)];
 }
 
 BEAMFORMER_LIB_EXPORT BeamformerLibErrorKind
