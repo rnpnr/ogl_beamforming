@@ -17,6 +17,8 @@
 #define typeof __typeof__
 #endif
 
+#define assert_always(c) do { if (!(c)) debugbreak(); } while (0)
+
 #if COMPILER_CLANG || COMPILER_GCC
   #define force_inline inline __attribute__((always_inline))
   #define no_inline    __attribute__((noinline))

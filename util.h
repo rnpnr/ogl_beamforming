@@ -24,7 +24,7 @@
     #define DEBUG_IMPORT DEBUG_EXPORT
   #endif
   #define DEBUG_DECL(a) a
-  #define assert(c) do { if (!(c)) debugbreak(); } while (0)
+  #define assert(c) assert_always(c)
 #else
   #define DEBUG_IMPORT global
   #define DEBUG_EXPORT function
@@ -42,8 +42,8 @@
   #define asan_unpoison_region(...)
 #endif
 
-#define InvalidCodePath assert(0)
-#define InvalidDefaultCase default: assert(0); break
+#define InvalidCodePath    assert_always(0)
+#define InvalidDefaultCase default:{ assert_always(0); }break
 
 #define arg_list(type, ...) (type []){__VA_ARGS__}, sizeof((type []){__VA_ARGS__}) / sizeof(type)
 
