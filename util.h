@@ -55,6 +55,12 @@
   #error thread_static not defined for this compiler
 #endif
 
+#if C_VERSION >= 23
+  #define C23_GUARD(...) __VA_ARGS__
+#else
+  #define C23_GUARD(...)
+#endif
+
 #define alignof       _Alignof
 #define static_assert _Static_assert
 

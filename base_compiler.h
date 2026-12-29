@@ -22,8 +22,12 @@
 
 #if defined(_MSC_VER)
   #define ABI_MSVC 1
+#endif
+
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L
+  #define C_VERSION 23
 #else
-  #define ABI_MSVC 0
+  #define C_VERSION 11
 #endif
 
 #if COMPILER_MSVC
@@ -64,6 +68,9 @@
 #endif
 #if !defined(ARCH_ARM64)
   #define ARCH_ARM64 0
+#endif
+#if !defined(ABI_MSVC)
+  #define ABI_MSVC 0
 #endif
 
 /* NOTE: glibc devs are actually buffoons who never write any real code. even the most
